@@ -1,0 +1,1849 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+import '../features/scripts/actions/retroaccount_actions.dart';
+import '../services/connection_service.dart';
+
+class UpdateAllConfigScreen extends StatefulWidget {
+  const UpdateAllConfigScreen({super.key});
+
+  @override
+  State<UpdateAllConfigScreen> createState() => _UpdateAllConfigScreenState();
+}
+
+class _UpdateAllConfigScreenState extends State<UpdateAllConfigScreen> {
+  final ConnectionService _connectionService = ConnectionService.instance;
+  late final RetroAccountActions _retroAccountActions;
+
+  static const String _mainDownloaderPath = '/media/fat/downloader.ini';
+  static const String _arcadeDownloaderPath =
+      '/media/fat/downloader_arcade_roms_db.ini';
+  static const String _biosDownloaderPath = '/media/fat/downloader_bios_db.ini';
+  static const String _manualsDbDownloaderPath =
+      '/media/fat/downloader_ajgowans_manualsdb.ini';
+  static const String _updateAllJsonPath =
+      '/media/fat/Scripts/.config/update_all/update_all.json';
+  static const String _arcadeOrganizerIniPath =
+      '/media/fat/Scripts/update_arcade-organizer.ini';
+
+  static const String _defaultUpdateAllJson =
+      '{"migration_version": 6, "theme": "Blue Installer", "mirror": "", "countdown_time": 15, "log_viewer": true, "use_settings_screen_theme_in_log_viewer": true, "autoreboot": true, "download_beta_cores": false, "names_region": "JP", "names_char_code": "CHAR18", "names_sort_code": "Common", "introduced_arcade_names_txt": true, "pocket_firmware_update": false, "pocket_backup": false, "timeline_after_logs": true, "overscan": "medium", "monochrome_ui": false}';
+
+  static const String _defaultDownloaderIni = '''
+[distribution_mister]
+db_url = https://raw.githubusercontent.com/MiSTer-devel/Distribution_MiSTer/main/db.json.zip
+
+[jtcores]
+db_url = https://raw.githubusercontent.com/jotego/jtcores_mister/main/jtbindb.json.zip
+filter = [MiSTer]
+
+[Coin-OpCollection/Distribution-MiSTerFPGA]
+db_url = https://raw.githubusercontent.com/Coin-OpCollection/Distribution-MiSTerFPGA/db/db.json.zip
+
+[update_all_mister]
+db_url = https://raw.githubusercontent.com/theypsilon/Update_All_MiSTer/db/update_all_db.json
+''';
+
+  bool _isLoading = true;
+  bool _isSaving = false;
+  bool _isRetroAccountBusy = false;
+
+  bool _mainCoresEnabled = true;
+  String _mainSource = 'MiSTer-devel (Recommended)';
+
+  bool _jtcoresEnabled = true;
+  bool _jtBetaCoresEnabled = false;
+
+  bool _coinOpCollectionEnabled = false;
+  bool _arcadeOffsetEnabled = false;
+  bool _llapiEnabled = false;
+  bool _unofficialDistributionEnabled = false;
+  bool _ycBuildsEnabled = false;
+  bool _agg23Enabled = false;
+  bool _altCoresEnabled = false;
+  bool _dualRamEnabled = false;
+  bool _misterFrontierEnabled = false;
+  String _misterFrontierSource = 'All Frontier Cores';
+
+  bool _arcadeOrganizerEnabled = false;
+
+  bool _mrExtEnabled = false;
+  bool _samEnabled = false;
+  bool _tty2OledEnabled = false;
+  bool _i2c2OledEnabled = false;
+  bool _retroSpyEnabled = false;
+  bool _biosDbEnabled = false;
+  bool _arcadeRomsDbEnabled = false;
+  bool _uberyojiBootRomsEnabled = false;
+  bool _gbaBordersEnabled = false;
+  bool _insertCoinEnabled = false;
+  bool _anime0t4kuWallpapersEnabled = false;
+  bool _pcnChallengeWallpapersEnabled = false;
+  bool _pcnPremiumWallpapersEnabled = false;
+  bool _anime0t4kuScriptsEnabled = false;
+  bool _rannySniceWallpapersEnabled = false;
+  String _rannySniceMode = 'All Wallpapers';
+
+  bool _manualsDbEnabled = false;
+  List<String> _manualsDbSelected = [];
+
+  bool _retroAccountLoggedIn = false;
+  String _retroAccountDeviceId = '';
+  String _retroAccountUserCode = '';
+  String _retroAccountUrl = '';
+  String _retroAccountPendingDeviceCode = '';
+  Timer? _retroAccountPollTimer;
+
+  static const List<String> _mainSourceOptions = [
+    'MiSTer-devel (Recommended)',
+    'DB9 / SNAC8 forks with ENCC',
+    'AitorGomez fork',
+  ];
+
+  static const List<String> _rannySniceModeOptions = [
+    '16:9 Wallpapers',
+    '4:3 Wallpapers',
+    'All Wallpapers',
+  ];
+
+
+  static const Map<String, String> _misterFrontierFilters = {
+    'All Frontier Cores': '',
+    'PICO-8 only': 'pico-8',
+    'OpenBOR 4086 only': 'openbor-4086',
+    'OpenBOR 7533 only': 'openbor-7533',
+    'OpenBOR 4086 + 7533': 'openbor-4086 openbor-7533',
+    'PICO-8 + OpenBOR 4086': 'pico-8 openbor-4086',
+    'PICO-8 + OpenBOR 7533': 'pico-8 openbor-7533',
+  };
+
+  static const List<MapEntry<String, String>> _manualsDbSources = [
+    MapEntry('3do', '3DO'),
+    MapEntry('arcadia2001', 'Arcadia 2001'),
+    MapEntry('atari2600', 'Atari 2600'),
+    MapEntry('atari5200', 'Atari 5200'),
+    MapEntry('atari7800', 'Atari 7800'),
+    MapEntry('atarilynx', 'Atari Lynx'),
+    MapEntry('atarixegs', 'Atari XEGS'),
+    MapEntry('avision', 'Adventure Vision'),
+    MapEntry('ballyastrocade', 'Bally Astrocade'),
+    MapEntry('bbcbridge', 'BBC Bridge'),
+    MapEntry('cdi', 'CD-i'),
+    MapEntry('channelf', 'Channel F'),
+    MapEntry('colecovision', 'ColecoVision'),
+    MapEntry('creativision', 'CreatiVision'),
+    MapEntry('fds', 'Famicom Disk System'),
+    MapEntry('gameandwatch', 'Game & Watch'),
+    MapEntry('gameboy', 'Game Boy'),
+    MapEntry('gamegear', 'Game Gear'),
+    MapEntry('gba', 'Game Boy Advance'),
+    MapEntry('gbc', 'Game Boy Color'),
+    MapEntry('intellivision', 'Intellivision'),
+    MapEntry('jaguar', 'Jaguar'),
+    MapEntry('jaguarcd', 'Jaguar CD'),
+    MapEntry('lcdhandhelds', 'LCD Handhelds'),
+    MapEntry('megadrive', 'Mega Drive'),
+    MapEntry('n64', 'Nintendo 64'),
+    MapEntry('neogeoaes', 'Neo Geo AES'),
+    MapEntry('neogeocd', 'Neo Geo CD'),
+    MapEntry('nes', 'NES'),
+    MapEntry('ngp', 'Neo Geo Pocket'),
+    MapEntry('ngpc', 'Neo Geo Pocket Color'),
+    MapEntry('odyssey2', 'Odyssey 2'),
+    MapEntry('pokemonmini', 'Pokémon Mini'),
+    MapEntry('psx', 'PlayStation'),
+    MapEntry('pyuutajr', 'Pyuuta Jr.'),
+    MapEntry('sega32x', 'Sega 32X'),
+    MapEntry('segacd', 'Sega CD'),
+    MapEntry('segasaturn', 'Sega Saturn'),
+    MapEntry('segasg1000', 'SG-1000'),
+    MapEntry('sms', 'Master System'),
+    MapEntry('snes', 'SNES'),
+    MapEntry('supervision', 'Supervision'),
+    MapEntry('turbografx16', 'TurboGrafx-16'),
+    MapEntry('turbografxcd', 'TurboGrafx-CD'),
+    MapEntry('vc4000', 'VC 4000'),
+    MapEntry('vectrex', 'Vectrex'),
+    MapEntry('wonderswanc', 'WonderSwan Color'),
+  ];
+
+  @override
+  void initState() {
+    super.initState();
+    _retroAccountActions = RetroAccountActions(
+      connectionService: _connectionService,
+    );
+    _loadConfig();
+  }
+
+  @override
+  void dispose() {
+    _retroAccountPollTimer?.cancel();
+    super.dispose();
+  }
+
+  bool get _isBusy => _isLoading || _isSaving || _isRetroAccountBusy;
+
+  String _shellSingleQuote(String value) {
+    return value.replaceAll("'", "'\"'\"'");
+  }
+
+  Future<String> _readRemoteFile(String path) async {
+    final escaped = _shellSingleQuote(path);
+    final result = await _connectionService.runCommand(
+      "if [ -f '$escaped' ]; then cat '$escaped'; fi",
+    );
+    if (!result.success) {
+      return '';
+    }
+    return result.message;
+  }
+
+  Future<void> _writeRemoteFile(String path, String content) async {
+    final escapedPath = _shellSingleQuote(path);
+
+    final result = await _connectionService.runCommand(
+      "mkdir -p \"\$(dirname '$escapedPath')\" && cat <<'__OAI_EOF__' > '$escapedPath'\n$content\n__OAI_EOF__",
+    );
+
+    if (!result.success) {
+      throw Exception('Failed to write $path');
+    }
+  }
+
+  Future<void> _removeRemoteFile(String path) async {
+    final escaped = _shellSingleQuote(path);
+    final result = await _connectionService.runCommand("rm -f '$escaped'");
+    if (!result.success) {
+      throw Exception('Failed to remove $path');
+    }
+  }
+
+  Future<void> _ensureBootstrap() async {
+    final mkdirResult = await _connectionService.runCommand(
+      'mkdir -p /media/fat/Scripts /media/fat/Scripts/.config/update_all',
+    );
+    if (!mkdirResult.success) {
+      throw Exception('Could not prepare update_all folders.');
+    }
+
+    final jsonQuoted = _shellSingleQuote(_defaultUpdateAllJson);
+    final iniQuoted = _shellSingleQuote(_defaultDownloaderIni);
+
+    final jsonResult = await _connectionService.runCommand(
+      "test -f /media/fat/Scripts/.config/update_all/update_all.json || printf '%s\n' '$jsonQuoted' > /media/fat/Scripts/.config/update_all/update_all.json",
+    );
+    if (!jsonResult.success) {
+      throw Exception('Could not prepare update_all.json.');
+    }
+
+    final iniResult = await _connectionService.runCommand(
+      "test -f /media/fat/downloader.ini || printf '%s\n' '$iniQuoted' > /media/fat/downloader.ini",
+    );
+    if (!iniResult.success) {
+      throw Exception('Could not prepare downloader.ini.');
+    }
+  }
+
+  bool _sectionEnabledInText(String text, String section) {
+    final pattern = RegExp(
+      r'^\[' + RegExp.escape(section) + r'\]\s*$',
+      multiLine: true,
+    );
+    return pattern.hasMatch(text);
+  }
+
+
+  String _sectionValueInText(String text, String section, String key) {
+    final lines = LineSplitter.split(text).toList();
+    var capturing = false;
+
+    for (final line in lines) {
+      final trimmed = line.trim();
+      final isHeader = trimmed.startsWith('[') && trimmed.endsWith(']');
+
+      if (isHeader) {
+        final current = trimmed.substring(1, trimmed.length - 1);
+        capturing = current == section;
+        continue;
+      }
+
+      if (!capturing || trimmed.isEmpty || trimmed.startsWith('#') || trimmed.startsWith(';')) {
+        continue;
+      }
+
+      final equalsIndex = trimmed.indexOf('=');
+      if (equalsIndex < 0) {
+        continue;
+      }
+
+      final name = trimmed.substring(0, equalsIndex).trim();
+      if (name != key) {
+        continue;
+      }
+
+      return trimmed.substring(equalsIndex + 1).trim();
+    }
+
+    return '';
+  }
+
+  List<String> _parseManualsDbSelected(String text) {
+    final selected = <String>[];
+
+    for (final source in _manualsDbSources) {
+      final section = 'ajgowans/manualsdb-${source.key}';
+      if (_sectionEnabledInText(text, section)) {
+        selected.add(source.key);
+      }
+    }
+
+    return selected;
+  }
+
+  String _buildManualsDbIni(List<String> selectedIds) {
+    final validIds = _manualsDbSources.map((source) => source.key).toSet();
+    final ids = selectedIds
+        .where((id) => validIds.contains(id))
+        .toSet()
+        .toList();
+
+    if (ids.isEmpty) {
+      return '';
+    }
+
+    final lines = <String>[];
+    for (final source in _manualsDbSources) {
+      if (!ids.contains(source.key)) {
+        continue;
+      }
+
+      if (lines.isNotEmpty) {
+        lines.add('');
+      }
+
+      lines.add('[ajgowans/manualsdb-${source.key}]');
+      lines.add(
+        'db_url = https://raw.githubusercontent.com/ajgowans/manualsdb-${source.key}/db/db.json.zip',
+      );
+    }
+
+    return '${lines.join('\n')}\n';
+  }
+
+  List<String> _removeSectionFromLines(List<String> lines, String section) {
+    final out = <String>[];
+    var skipping = false;
+
+    for (final line in lines) {
+      final trimmed = line.trim();
+      final isHeader = trimmed.startsWith('[') && trimmed.endsWith(']');
+
+      if (isHeader) {
+        final current = trimmed.substring(1, trimmed.length - 1);
+        skipping = current == section;
+      }
+
+      if (!skipping) {
+        out.add(line);
+      }
+    }
+
+    return out;
+  }
+
+  List<String> _upsertSectionLines(
+    List<String> lines,
+    String section,
+    List<String> newSectionLines,
+  ) {
+    final cleaned = _removeSectionFromLines(lines, section);
+
+    while (cleaned.isNotEmpty && cleaned.first.trim().isEmpty) {
+      cleaned.removeAt(0);
+    }
+    while (cleaned.isNotEmpty && cleaned.last.trim().isEmpty) {
+      cleaned.removeLast();
+    }
+
+    if (newSectionLines.isNotEmpty) {
+      if (cleaned.isNotEmpty) {
+        cleaned.add('');
+      }
+      cleaned.addAll(newSectionLines);
+    }
+
+    return cleaned;
+  }
+
+  String _normalizeIniText(String text) {
+    final lines = LineSplitter.split(text).toList();
+
+    while (lines.isNotEmpty && lines.first.trim().isEmpty) {
+      lines.removeAt(0);
+    }
+    while (lines.isNotEmpty && lines.last.trim().isEmpty) {
+      lines.removeLast();
+    }
+
+    final out = <String>[];
+    var previousBlank = false;
+
+    for (final line in lines) {
+      final blank = line.trim().isEmpty;
+      if (blank && previousBlank) continue;
+      out.add(line);
+      previousBlank = blank;
+    }
+
+    return out.isEmpty ? '' : '${out.join('\n')}\n';
+  }
+
+  List<String> _sectionLines(String section, List<String> contentLines) {
+    return ['[$section]', ...contentLines];
+  }
+
+  Future<void> _loadRetroAccountStatus() async {
+    final status = await _retroAccountActions.getStatus();
+    if (!mounted) return;
+
+    setState(() {
+      _retroAccountLoggedIn = status.loggedIn;
+      _retroAccountDeviceId = status.deviceId;
+      if (!_retroAccountLoggedIn) {
+        _retroAccountUserCode = '';
+        _retroAccountUrl = '';
+      }
+    });
+  }
+
+  Future<bool> _ensureRetroAccountConnection() async {
+    if (_connectionService.isConnected) {
+      return true;
+    }
+
+    final reconnectResult = await _connectionService.reconnectLastConnection();
+    return reconnectResult.success && _connectionService.isConnected;
+  }
+
+  Future<void> _openRetroAccountUrl() async {
+    if (_retroAccountUrl.isEmpty) {
+      return;
+    }
+
+    final uri = Uri.tryParse(_retroAccountUrl);
+    if (uri == null) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Invalid RetroAccount link.')),
+      );
+      return;
+    }
+
+    final launched = await launchUrl(
+      uri,
+      mode: LaunchMode.externalApplication,
+    );
+
+    if (!launched && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Could not open browser.')),
+      );
+    }
+  }
+
+  Future<void> _loadConfig() async {
+    setState(() {
+      _isLoading = true;
+    });
+
+    try {
+      await _ensureBootstrap();
+
+      final mainText = await _readRemoteFile(_mainDownloaderPath);
+      final arcadeText = await _readRemoteFile(_arcadeDownloaderPath);
+      final biosText = await _readRemoteFile(_biosDownloaderPath);
+      final manualsDbText = await _readRemoteFile(_manualsDbDownloaderPath);
+      final arcadeOrganizerText = await _readRemoteFile(_arcadeOrganizerIniPath);
+      final jsonText = await _readRemoteFile(_updateAllJsonPath);
+
+      final mergedIni = [mainText, arcadeText, biosText, manualsDbText]
+          .where((part) => part.trim().isNotEmpty)
+          .join('\n');
+
+      Map<String, dynamic> jsonData = {};
+      if (jsonText.trim().isNotEmpty) {
+        try {
+          jsonData = json.decode(jsonText) as Map<String, dynamic>;
+        } catch (_) {
+          jsonData = {};
+        }
+      }
+
+      final retroStatus = await _retroAccountActions.getStatus();
+
+      if (!mounted) return;
+
+      setState(() {
+        _mainCoresEnabled =
+            _sectionEnabledInText(mergedIni, 'distribution_mister');
+        _mainSource = 'MiSTer-devel (Recommended)';
+        if (mergedIni.contains('aitorgomez.net/static/mistermain/db.json.zip')) {
+          _mainSource = 'AitorGomez fork';
+        } else if (mergedIni.contains(
+          'MiSTer-DB9/Distribution_MiSTer/main/dbencc.json.zip',
+        )) {
+          _mainSource = 'DB9 / SNAC8 forks with ENCC';
+        }
+
+        _jtcoresEnabled = _sectionEnabledInText(mergedIni, 'jtcores');
+        _jtBetaCoresEnabled = jsonData['download_beta_cores'] == true;
+
+        _coinOpCollectionEnabled = _sectionEnabledInText(
+          mergedIni,
+          'Coin-OpCollection/Distribution-MiSTerFPGA',
+        );
+        _arcadeOffsetEnabled =
+            _sectionEnabledInText(mergedIni, 'arcade_offset_folder');
+        _llapiEnabled = _sectionEnabledInText(mergedIni, 'llapi_folder');
+        _unofficialDistributionEnabled = _sectionEnabledInText(
+          mergedIni,
+          'theypsilon_unofficial_distribution',
+        );
+        _ycBuildsEnabled =
+            _sectionEnabledInText(mergedIni, 'MikeS11/YC_Builds-MiSTer');
+        _agg23Enabled = _sectionEnabledInText(mergedIni, 'agg23_db');
+        _altCoresEnabled =
+            _sectionEnabledInText(mergedIni, 'ajgowans/alt-cores');
+        _dualRamEnabled = _sectionEnabledInText(
+          mergedIni,
+          'TheJesusFish/Dual-Ram-Console-Cores',
+        );
+        _misterFrontierEnabled = _sectionEnabledInText(
+          mergedIni,
+          'MiSTerOrganize/MiSTer_Frontier',
+        );
+        _misterFrontierSource = 'All Frontier Cores';
+        if (_misterFrontierEnabled) {
+          final filter = _sectionValueInText(
+            mergedIni,
+            'MiSTerOrganize/MiSTer_Frontier',
+            'filter',
+          );
+          _misterFrontierSource = _misterFrontierFilters.entries
+              .firstWhere(
+                (entry) => entry.value == filter,
+                orElse: () => const MapEntry('All Frontier Cores', ''),
+              )
+              .key;
+        }
+
+        _arcadeOrganizerEnabled =
+            arcadeOrganizerText.contains('ARCADE_ORGANIZER=true') ||
+            jsonData['introduced_arcade_names_txt'] == true;
+
+        _mrExtEnabled = _sectionEnabledInText(mergedIni, 'mrext/all');
+        _samEnabled = _sectionEnabledInText(mergedIni, 'MiSTer_SAM_files');
+        _tty2OledEnabled =
+            _sectionEnabledInText(mergedIni, 'tty2oled_files');
+        _i2c2OledEnabled =
+            _sectionEnabledInText(mergedIni, 'i2c2oled_files');
+        _retroSpyEnabled =
+            _sectionEnabledInText(mergedIni, 'retrospy/retrospy-MiSTer');
+
+        _biosDbEnabled = _sectionEnabledInText(mergedIni, 'bios_db');
+        _arcadeRomsDbEnabled =
+            _sectionEnabledInText(mergedIni, 'arcade_roms_db');
+        _uberyojiBootRomsEnabled = _sectionEnabledInText(
+          mergedIni,
+          'uberyoji_mister_boot_roms_mgl',
+        );
+        _gbaBordersEnabled = _sectionEnabledInText(
+          mergedIni,
+          'Dinierto/MiSTer-GBA-Borders',
+        );
+        _insertCoinEnabled =
+            _sectionEnabledInText(mergedIni, 'funkycochise/Insert-Coin');
+        _anime0t4kuWallpapersEnabled =
+            _sectionEnabledInText(mergedIni, 'anime0t4ku_wallpapers');
+        _pcnChallengeWallpapersEnabled =
+            _sectionEnabledInText(mergedIni, 'pcn_challenge_wallpapers');
+        _pcnPremiumWallpapersEnabled =
+            _sectionEnabledInText(mergedIni, 'pcn_premium_wallpapers');
+        _anime0t4kuScriptsEnabled =
+            _sectionEnabledInText(mergedIni, 'anime0t4ku_mister_scripts');
+        _rannySniceWallpapersEnabled = _sectionEnabledInText(
+          mergedIni,
+          'Ranny-Snice/Ranny-Snice-Wallpapers',
+        );
+
+        _rannySniceMode = 'All Wallpapers';
+        if (mergedIni.contains('filter = ar16-9')) {
+          _rannySniceMode = '16:9 Wallpapers';
+        } else if (mergedIni.contains('filter = ar4-3')) {
+          _rannySniceMode = '4:3 Wallpapers';
+        }
+
+        _manualsDbSelected = _parseManualsDbSelected(manualsDbText);
+        _manualsDbEnabled = _manualsDbSelected.isNotEmpty;
+
+        _retroAccountLoggedIn = retroStatus.loggedIn;
+        _retroAccountDeviceId = retroStatus.deviceId;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Failed to load update_all config: $e')),
+      );
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+        });
+      }
+    }
+  }
+
+  String _mainSourceDbUrl() {
+    switch (_mainSource) {
+      case 'AitorGomez fork':
+        return 'https://www.aitorgomez.net/static/mistermain/db.json.zip';
+      case 'DB9 / SNAC8 forks with ENCC':
+        return 'https://raw.githubusercontent.com/MiSTer-DB9/Distribution_MiSTer/main/dbencc.json.zip';
+      case 'MiSTer-devel (Recommended)':
+      default:
+        return 'https://raw.githubusercontent.com/MiSTer-devel/Distribution_MiSTer/main/db.json.zip';
+    }
+  }
+
+  Future<void> _startRetroAccountLogin() async {
+    if (_isBusy) return;
+
+    setState(() {
+      _isRetroAccountBusy = true;
+      _retroAccountUserCode = '';
+      _retroAccountUrl = '';
+      _retroAccountPendingDeviceCode = '';
+    });
+
+    try {
+      final result = await _retroAccountActions.startLogin();
+
+      if (!mounted) return;
+
+      setState(() {
+        _retroAccountUserCode = result.userCode;
+        _retroAccountUrl = result.url;
+        _retroAccountPendingDeviceCode = result.deviceCode;
+        _isRetroAccountBusy = false;
+      });
+
+      _startRetroAccountPolling();
+    } catch (e) {
+      if (!mounted) return;
+
+      setState(() {
+        _isRetroAccountBusy = false;
+      });
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('RetroAccount login failed: $e')),
+      );
+    }
+  }
+
+  void _startRetroAccountPolling() {
+    _retroAccountPollTimer?.cancel();
+
+    if (_retroAccountPendingDeviceCode.isEmpty) {
+      return;
+    }
+
+    _retroAccountPollTimer = Timer.periodic(const Duration(seconds: 5), (
+      timer,
+    ) async {
+      if (!mounted) {
+        timer.cancel();
+        return;
+      }
+
+      if (_isRetroAccountBusy) {
+        return;
+      }
+
+      setState(() {
+        _isRetroAccountBusy = true;
+      });
+
+      try {
+        final connected = await _ensureRetroAccountConnection();
+
+        if (!mounted) {
+          timer.cancel();
+          return;
+        }
+
+        if (!connected) {
+          setState(() {
+            _isRetroAccountBusy = false;
+          });
+          return;
+        }
+
+        final result = await _retroAccountActions.pollLogin(
+          _retroAccountPendingDeviceCode,
+        );
+
+        if (!mounted) {
+          timer.cancel();
+          return;
+        }
+
+        if (result.isPending) {
+          setState(() {
+            _isRetroAccountBusy = false;
+          });
+          return;
+        }
+
+        if (result.isLoggedIn) {
+          timer.cancel();
+
+          setState(() {
+            _retroAccountLoggedIn = true;
+            _retroAccountDeviceId = result.deviceId;
+            _retroAccountPendingDeviceCode = '';
+            _retroAccountUserCode = '';
+            _retroAccountUrl = '';
+            _isRetroAccountBusy = false;
+          });
+
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('RetroAccount linked successfully.')),
+          );
+          return;
+        }
+
+        setState(() {
+          _isRetroAccountBusy = false;
+        });
+      } catch (e) {
+        if (!mounted) {
+          timer.cancel();
+          return;
+        }
+
+        final message = e.toString().toLowerCase();
+        final looksTemporary =
+            message.contains('not connected') ||
+            message.contains('no active connection') ||
+            message.contains('transport is closed') ||
+            message.contains('connection closed') ||
+            message.contains('connection reset') ||
+            message.contains('broken pipe') ||
+            message.contains('socket') ||
+            message.contains('sshstateerror');
+
+        if (looksTemporary) {
+          setState(() {
+            _isRetroAccountBusy = false;
+          });
+          return;
+        }
+
+        timer.cancel();
+
+        setState(() {
+          _retroAccountPendingDeviceCode = '';
+          _isRetroAccountBusy = false;
+        });
+
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('RetroAccount polling failed: $e')),
+        );
+      }
+    });
+  }
+
+  Future<void> _refreshRetroAccountStatus() async {
+    if (_isBusy) return;
+
+    setState(() {
+      _isRetroAccountBusy = true;
+    });
+
+    try {
+      await _loadRetroAccountStatus();
+    } catch (e) {
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Failed to refresh RetroAccount: $e')),
+      );
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isRetroAccountBusy = false;
+        });
+      }
+    }
+  }
+
+  Future<void> _saveConfig() async {
+    setState(() {
+      _isSaving = true;
+    });
+
+    try {
+      await _ensureBootstrap();
+
+      final mainText = await _readRemoteFile(_mainDownloaderPath);
+      final arcadeText = await _readRemoteFile(_arcadeDownloaderPath);
+      final biosText = await _readRemoteFile(_biosDownloaderPath);
+      final jsonText = await _readRemoteFile(_updateAllJsonPath);
+
+      Map<String, dynamic> jsonData = {};
+      if (jsonText.trim().isNotEmpty) {
+        try {
+          jsonData = json.decode(jsonText) as Map<String, dynamic>;
+        } catch (_) {
+          jsonData = {};
+        }
+      }
+
+      jsonData['download_beta_cores'] = _jtBetaCoresEnabled;
+      jsonData['introduced_arcade_names_txt'] = _arcadeOrganizerEnabled;
+
+      var mainLines = LineSplitter.split(mainText).toList();
+      var arcadeLines = LineSplitter.split(arcadeText).toList();
+      var biosLines = LineSplitter.split(biosText).toList();
+
+      void setMainSection(
+        String section,
+        bool enabled,
+        List<String> contentLines,
+      ) {
+        mainLines = _removeSectionFromLines(mainLines, section);
+        if (enabled) {
+          mainLines = _upsertSectionLines(
+            mainLines,
+            section,
+            _sectionLines(section, contentLines),
+          );
+        }
+      }
+
+      void setArcadeSection(
+        String section,
+        bool enabled,
+        List<String> contentLines,
+      ) {
+        arcadeLines = _removeSectionFromLines(arcadeLines, section);
+        if (enabled) {
+          arcadeLines = _upsertSectionLines(
+            arcadeLines,
+            section,
+            _sectionLines(section, contentLines),
+          );
+        }
+      }
+
+      void setBiosSection(
+        String section,
+        bool enabled,
+        List<String> contentLines,
+      ) {
+        biosLines = _removeSectionFromLines(biosLines, section);
+        if (enabled) {
+          biosLines = _upsertSectionLines(
+            biosLines,
+            section,
+            _sectionLines(section, contentLines),
+          );
+        }
+      }
+
+      setMainSection(
+        'distribution_mister',
+        _mainCoresEnabled,
+        ['db_url = ${_mainSourceDbUrl()}'],
+      );
+      setMainSection(
+        'jtcores',
+        _jtcoresEnabled,
+        [
+          'db_url = https://raw.githubusercontent.com/jotego/jtcores_mister/main/jtbindb.json.zip',
+          'filter = [MiSTer]',
+        ],
+      );
+      setMainSection(
+        'Coin-OpCollection/Distribution-MiSTerFPGA',
+        _coinOpCollectionEnabled,
+        [
+          'db_url = https://raw.githubusercontent.com/Coin-OpCollection/Distribution-MiSTerFPGA/db/db.json.zip',
+        ],
+      );
+      setMainSection(
+        'arcade_offset_folder',
+        _arcadeOffsetEnabled,
+        [
+          'db_url = https://raw.githubusercontent.com/Toryalai1/Arcade_Offset/db/arcadeoffsetdb.json.zip',
+        ],
+      );
+      setMainSection(
+        'llapi_folder',
+        _llapiEnabled,
+        [
+          'db_url = https://raw.githubusercontent.com/MiSTer-LLAPI/LLAPI_folder_MiSTer/main/llapidb.json.zip',
+        ],
+      );
+      setMainSection(
+        'theypsilon_unofficial_distribution',
+        _unofficialDistributionEnabled,
+        [
+          'db_url = https://raw.githubusercontent.com/theypsilon/Distribution_Unofficial_MiSTer/main/unofficialdb.json.zip',
+        ],
+      );
+      setMainSection(
+        'MikeS11/YC_Builds-MiSTer',
+        _ycBuildsEnabled,
+        [
+          'db_url = https://raw.githubusercontent.com/MikeS11/YC_Builds-MiSTer/db/db.json.zip',
+        ],
+      );
+      setMainSection(
+        'agg23_db',
+        _agg23Enabled,
+        [
+          'db_url = https://raw.githubusercontent.com/agg23/mister-repository/db/manifest.json',
+        ],
+      );
+      setMainSection(
+        'ajgowans/alt-cores',
+        _altCoresEnabled,
+        [
+          'db_url = https://raw.githubusercontent.com/ajgowans/alt-cores/db/db.json.zip',
+        ],
+      );
+      setMainSection(
+        'TheJesusFish/Dual-Ram-Console-Cores',
+        _dualRamEnabled,
+        [
+          'db_url = https://raw.githubusercontent.com/TheJesusFish/Dual-Ram-Console-Cores/db/db.json.zip',
+        ],
+      );
+      setMainSection(
+        'MiSTerOrganize/MiSTer_Frontier',
+        _misterFrontierEnabled,
+        [
+          'db_url = https://raw.githubusercontent.com/MiSTerOrganize/MiSTer_Frontier/db/db.json.zip',
+          if ((_misterFrontierFilters[_misterFrontierSource] ?? '').isNotEmpty)
+            'filter = ${_misterFrontierFilters[_misterFrontierSource]}',
+        ],
+      );
+
+      setMainSection(
+        'mrext/all',
+        _mrExtEnabled,
+        [
+          'db_url = https://raw.githubusercontent.com/wizzomafizzo/mrext/main/releases/all.json',
+        ],
+      );
+      setMainSection(
+        'MiSTer_SAM_files',
+        _samEnabled,
+        [
+          'db_url = https://raw.githubusercontent.com/mrchrisster/MiSTer_SAM/db/db.json.zip',
+        ],
+      );
+      setMainSection(
+        'tty2oled_files',
+        _tty2OledEnabled,
+        [
+          'db_url = https://raw.githubusercontent.com/venice1200/MiSTer_tty2oled/main/tty2oleddb.json',
+        ],
+      );
+      setMainSection(
+        'i2c2oled_files',
+        _i2c2OledEnabled,
+        [
+          'db_url = https://raw.githubusercontent.com/venice1200/MiSTer_i2c2oled/main/i2c2oleddb.json',
+        ],
+      );
+      setMainSection(
+        'retrospy/retrospy-MiSTer',
+        _retroSpyEnabled,
+        [
+          'db_url = https://raw.githubusercontent.com/retrospy/retrospy-MiSTer/db/db.json.zip',
+        ],
+      );
+      setMainSection(
+        'uberyoji_mister_boot_roms_mgl',
+        _uberyojiBootRomsEnabled,
+        [
+          'db_url = https://raw.githubusercontent.com/uberyoji/mister-boot-roms/main/db/uberyoji_mister_boot_roms_mgl.json',
+        ],
+      );
+      setMainSection(
+        'Dinierto/MiSTer-GBA-Borders',
+        _gbaBordersEnabled,
+        [
+          'db_url = https://raw.githubusercontent.com/Dinierto/MiSTer-GBA-Borders/db/db.json.zip',
+        ],
+      );
+      setMainSection(
+        'funkycochise/Insert-Coin',
+        _insertCoinEnabled,
+        [
+          'db_url = https://raw.githubusercontent.com/funkycochise/Insert-Coin/db/db.json.zip',
+        ],
+      );
+      setMainSection(
+        'anime0t4ku_wallpapers',
+        _anime0t4kuWallpapersEnabled,
+        [
+          'db_url = https://raw.githubusercontent.com/Anime0t4ku/MiSTerWallpapers/db/db/0t4kuwallpapers.json.zip',
+        ],
+      );
+      setMainSection(
+        'pcn_challenge_wallpapers',
+        _pcnChallengeWallpapersEnabled,
+        [
+          'db_url = https://raw.githubusercontent.com/Anime0t4ku/MiSTerWallpapers/db/db/pcnchallenge.json.zip',
+        ],
+      );
+      setMainSection(
+        'pcn_premium_wallpapers',
+        _pcnPremiumWallpapersEnabled,
+        [
+          'db_url = https://raw.githubusercontent.com/Anime0t4ku/MiSTerWallpapers/db/db/pcnpremium.json.zip',
+        ],
+      );
+      setMainSection(
+        'anime0t4ku_mister_scripts',
+        _anime0t4kuScriptsEnabled,
+        [
+          'db_url = https://raw.githubusercontent.com/Anime0t4ku/0t4ku-mister-scripts/db/db/scripts.json.zip',
+        ],
+      );
+      setMainSection(
+        'Ranny-Snice/Ranny-Snice-Wallpapers',
+        _rannySniceWallpapersEnabled,
+        _rannySniceMode == '16:9 Wallpapers'
+            ? [
+                'db_url = https://raw.githubusercontent.com/Ranny-Snice/Ranny-Snice-Wallpapers/db/db.json.zip',
+                'filter = ar16-9',
+              ]
+            : _rannySniceMode == '4:3 Wallpapers'
+                ? [
+                    'db_url = https://raw.githubusercontent.com/Ranny-Snice/Ranny-Snice-Wallpapers/db/db.json.zip',
+                    'filter = ar4-3',
+                  ]
+                : [
+                    'db_url = https://raw.githubusercontent.com/Ranny-Snice/Ranny-Snice-Wallpapers/db/db.json.zip',
+                    'filter = all',
+                  ],
+      );
+
+      setArcadeSection(
+        'arcade_roms_db',
+        _arcadeRomsDbEnabled,
+        [
+          'db_url = https://raw.githubusercontent.com/zakk4223/ArcadeROMsDB_MiSTer/db/arcade_roms_db.json.zip',
+        ],
+      );
+      setBiosSection(
+        'bios_db',
+        _biosDbEnabled,
+        [
+          'db_url = https://raw.githubusercontent.com/ajgowans/BiosDB_MiSTer/db/bios_db.json.zip',
+        ],
+      );
+
+      final normalizedMain = _normalizeIniText(mainLines.join('\n'));
+      final normalizedArcade = _normalizeIniText(arcadeLines.join('\n'));
+      final normalizedBios = _normalizeIniText(biosLines.join('\n'));
+      final normalizedManualsDb = _manualsDbEnabled
+          ? _buildManualsDbIni(
+              _manualsDbSelected.isEmpty
+                  ? _manualsDbSources.map((source) => source.key).toList()
+                  : _manualsDbSelected,
+            )
+          : '';
+
+      await _writeRemoteFile(_mainDownloaderPath, normalizedMain);
+      await _writeRemoteFile(_arcadeDownloaderPath, normalizedArcade);
+      await _writeRemoteFile(_biosDownloaderPath, normalizedBios);
+      if (normalizedManualsDb.isNotEmpty) {
+        await _writeRemoteFile(_manualsDbDownloaderPath, normalizedManualsDb);
+      } else {
+        await _removeRemoteFile(_manualsDbDownloaderPath);
+      }
+      await _writeRemoteFile(
+        _updateAllJsonPath,
+        const JsonEncoder.withIndent('  ').convert(jsonData),
+      );
+
+      if (_arcadeOrganizerEnabled) {
+        await _writeRemoteFile(
+          _arcadeOrganizerIniPath,
+          'ARCADE_ORGANIZER=true\nSKIPALTS=false\n',
+        );
+      } else {
+        await _removeRemoteFile(_arcadeOrganizerIniPath);
+      }
+
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('update_all configuration saved.')),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Failed to save update_all config: $e')),
+      );
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isSaving = false;
+        });
+      }
+    }
+  }
+
+  Widget _buildSectionCard({
+    required IconData icon,
+    required String title,
+    String? subtitle,
+    required List<Widget> children,
+  }) {
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16.0),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(icon),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    title,
+                    style: const TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            if (subtitle != null) ...[
+              const SizedBox(height: 8),
+              Text(subtitle),
+            ],
+            const SizedBox(height: 12),
+            ...children,
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSwitchTile({
+    required bool value,
+    required ValueChanged<bool> onChanged,
+    required String title,
+    String? subtitle,
+  }) {
+    return SwitchListTile(
+      contentPadding: EdgeInsets.zero,
+      value: value,
+      onChanged: _isBusy ? null : onChanged,
+      title: Text(title),
+      subtitle: subtitle != null ? Text(subtitle) : null,
+    );
+  }
+
+
+  Future<void> _configureManualsDb() async {
+    final selected = _manualsDbSelected.toSet();
+
+    final result = await showDialog<List<String>>(
+      context: context,
+      builder: (context) {
+        return StatefulBuilder(
+          builder: (context, setDialogState) {
+            return AlertDialog(
+              title: const Text('Game Manuals (EN) DB\'s'),
+              content: SizedBox(
+                width: double.maxFinite,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Row(
+                      children: [
+                        TextButton(
+                          onPressed: () {
+                            setDialogState(() {
+                              selected
+                                ..clear()
+                                ..addAll(
+                                  _manualsDbSources.map((source) => source.key),
+                                );
+                            });
+                          },
+                          child: const Text('Select All'),
+                        ),
+                        TextButton(
+                          onPressed: () {
+                            setDialogState(selected.clear);
+                          },
+                          child: const Text('Clear'),
+                        ),
+                      ],
+                    ),
+                    Flexible(
+                      child: ListView.builder(
+                        shrinkWrap: true,
+                        itemCount: _manualsDbSources.length,
+                        itemBuilder: (context, index) {
+                          final source = _manualsDbSources[index];
+                          return CheckboxListTile(
+                            contentPadding: EdgeInsets.zero,
+                            value: selected.contains(source.key),
+                            title: Text(source.value),
+                            onChanged: (value) {
+                              setDialogState(() {
+                                if (value == true) {
+                                  selected.add(source.key);
+                                } else {
+                                  selected.remove(source.key);
+                                }
+                              });
+                            },
+                          );
+                        },
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.of(context).pop(),
+                  child: const Text('Cancel'),
+                ),
+                FilledButton(
+                  onPressed: () => Navigator.of(context).pop(selected.toList()),
+                  child: const Text('Apply'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+
+    if (result == null || !mounted) {
+      return;
+    }
+
+    setState(() {
+      _manualsDbSelected = result;
+      _manualsDbEnabled = result.isNotEmpty;
+    });
+  }
+
+  String _manualsDbSubtitle() {
+    if (!_manualsDbEnabled) {
+      return 'Disabled';
+    }
+
+    if (_manualsDbSelected.isEmpty ||
+        _manualsDbSelected.length == _manualsDbSources.length) {
+      return 'All manuals databases selected';
+    }
+
+    return '${_manualsDbSelected.length} manuals databases selected';
+  }
+
+  Widget _buildRetroAccountCard() {
+    final hasPendingCode =
+        _retroAccountUserCode.isNotEmpty &&
+        _retroAccountUrl.isNotEmpty &&
+        _retroAccountPendingDeviceCode.isNotEmpty;
+
+    return _buildSectionCard(
+      icon: Icons.link,
+      title: 'RetroAccount',
+      subtitle:
+          'Link this MiSTer to RetroAccount for premium update_all features.',
+      children: [
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          leading: Icon(
+            _retroAccountLoggedIn ? Icons.check_circle : Icons.link_off,
+            color: _retroAccountLoggedIn ? Colors.green : null,
+          ),
+          title: Text(
+            _retroAccountLoggedIn ? 'Linked' : 'Not linked',
+          ),
+          subtitle: _retroAccountLoggedIn
+              ? Text(
+                  _retroAccountDeviceId.isEmpty
+                      ? 'RetroAccount is linked on this MiSTer.'
+                      : 'Device ID: $_retroAccountDeviceId',
+                )
+              : const Text(
+                  'This MiSTer is not currently linked to RetroAccount.',
+                ),
+        ),
+        if (hasPendingCode) ...[
+          const SizedBox(height: 8),
+          SelectableText(
+            'Code: $_retroAccountUserCode',
+            style: const TextStyle(fontWeight: FontWeight.bold),
+          ),
+          const SizedBox(height: 8),
+          SelectableText(_retroAccountUrl),
+          const SizedBox(height: 8),
+          const Text(
+            'Open the browser, complete the login, and this screen will continue automatically when you return.',
+          ),
+          const SizedBox(height: 12),
+          FilledButton.icon(
+            onPressed: _isBusy ? null : _openRetroAccountUrl,
+            icon: const Icon(Icons.open_in_browser),
+            label: const Text('Open in Browser'),
+          ),
+        ],
+        const SizedBox(height: 12),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            FilledButton(
+              onPressed: _isBusy || _retroAccountLoggedIn
+                  ? null
+                  : _startRetroAccountLogin,
+              child: Text(
+                _retroAccountLoggedIn
+                    ? 'Linked'
+                    : hasPendingCode
+                        ? 'Waiting for login...'
+                        : _isRetroAccountBusy
+                            ? 'Starting...'
+                            : 'Link RetroAccount',
+              ),
+            ),
+            OutlinedButton(
+              onPressed: _isBusy ? null : _refreshRetroAccountStatus,
+              child: const Text('Refresh Status'),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bottomInset = MediaQuery.of(context).viewPadding.bottom;
+
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('update_all Configuration'),
+        actions: [
+          IconButton(
+            onPressed: _isBusy ? null : _loadConfig,
+            icon: const Icon(Icons.refresh),
+            tooltip: 'Refresh',
+          ),
+        ],
+      ),
+      body: SafeArea(
+        child: _isLoading
+            ? const Center(
+                child: CircularProgressIndicator(),
+              )
+            : Column(
+                children: [
+                  Expanded(
+                    child: ListView(
+                      padding: const EdgeInsets.all(16.0),
+                      children: [
+                        Card(
+                          child: ListTile(
+                            leading: const Icon(Icons.tune),
+                            title: const Text('update_all Settings'),
+                            subtitle: const Text(
+                              'This page manages downloader.ini, split downloader config files, update_all.json, and Arcade Organizer state.',
+                            ),
+                            trailing: _isSaving
+                                ? const SizedBox(
+                                    width: 24,
+                                    height: 24,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 3,
+                                    ),
+                                  )
+                                : const Chip(label: Text('Ready')),
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+
+                        _buildSectionCard(
+                          icon: Icons.memory,
+                          title: 'Main Cores',
+                          subtitle:
+                              'Enable main cores and choose the active source.',
+                          children: [
+                            _buildSwitchTile(
+                              value: _mainCoresEnabled,
+                              onChanged: (value) {
+                                setState(() {
+                                  _mainCoresEnabled = value;
+                                });
+                              },
+                              title: 'Enable Main Cores',
+                            ),
+                            const SizedBox(height: 8),
+                            DropdownButtonFormField<String>(
+                              initialValue: _mainSource,
+                              decoration: const InputDecoration(
+                                labelText: 'Source',
+                                border: OutlineInputBorder(),
+                              ),
+                              items: _mainSourceOptions
+                                  .map(
+                                    (value) => DropdownMenuItem(
+                                      value: value,
+                                      child: Text(value),
+                                    ),
+                                  )
+                                  .toList(),
+                              onChanged: _isBusy
+                                  ? null
+                                  : (value) {
+                                      if (value == null) return;
+                                      setState(() {
+                                        _mainSource = value;
+                                      });
+                                    },
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 12),
+
+                        _buildSectionCard(
+                          icon: Icons.sports_esports,
+                          title: 'JTCores',
+                          subtitle:
+                              'Manage JTCores enable state and beta cores option.',
+                          children: [
+                            _buildSwitchTile(
+                              value: _jtcoresEnabled,
+                              onChanged: (value) {
+                                setState(() {
+                                  _jtcoresEnabled = value;
+                                });
+                              },
+                              title: 'Enable JTCores',
+                            ),
+                            _buildSwitchTile(
+                              value: _jtBetaCoresEnabled,
+                              onChanged: (value) {
+                                setState(() {
+                                  _jtBetaCoresEnabled = value;
+                                });
+                              },
+                              title: 'Enable Beta Cores',
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 12),
+
+                        _buildSectionCard(
+                          icon: Icons.extension,
+                          title: 'Other Cores',
+                          subtitle:
+                              'Additional core sources and optional core folders.',
+                          children: [
+                            _buildSwitchTile(
+                              value: _coinOpCollectionEnabled,
+                              onChanged: (value) {
+                                setState(() {
+                                  _coinOpCollectionEnabled = value;
+                                });
+                              },
+                              title: 'Coin-Op Collection',
+                            ),
+                            _buildSwitchTile(
+                              value: _arcadeOffsetEnabled,
+                              onChanged: (value) {
+                                setState(() {
+                                  _arcadeOffsetEnabled = value;
+                                });
+                              },
+                              title: 'Arcade Offset Folder',
+                            ),
+                            _buildSwitchTile(
+                              value: _llapiEnabled,
+                              onChanged: (value) {
+                                setState(() {
+                                  _llapiEnabled = value;
+                                });
+                              },
+                              title: 'LLAPI Forks Folder',
+                            ),
+                            _buildSwitchTile(
+                              value: _unofficialDistributionEnabled,
+                              onChanged: (value) {
+                                setState(() {
+                                  _unofficialDistributionEnabled = value;
+                                });
+                              },
+                              title: 'Unofficial Distribution',
+                            ),
+                            _buildSwitchTile(
+                              value: _ycBuildsEnabled,
+                              onChanged: (value) {
+                                setState(() {
+                                  _ycBuildsEnabled = value;
+                                });
+                              },
+                              title: 'Y/C Builds',
+                            ),
+                            _buildSwitchTile(
+                              value: _agg23Enabled,
+                              onChanged: (value) {
+                                setState(() {
+                                  _agg23Enabled = value;
+                                });
+                              },
+                              title: 'agg23’s MiSTer Cores',
+                            ),
+                            _buildSwitchTile(
+                              value: _altCoresEnabled,
+                              onChanged: (value) {
+                                setState(() {
+                                  _altCoresEnabled = value;
+                                });
+                              },
+                              title: 'Alt Cores',
+                            ),
+                            _buildSwitchTile(
+                              value: _dualRamEnabled,
+                              onChanged: (value) {
+                                setState(() {
+                                  _dualRamEnabled = value;
+                                });
+                              },
+                              title: 'Dual RAM Console Cores',
+                            ),
+                            _buildSwitchTile(
+                              value: _misterFrontierEnabled,
+                              onChanged: (value) {
+                                setState(() {
+                                  _misterFrontierEnabled = value;
+                                });
+                              },
+                              title: 'MiSTer Frontier',
+                            ),
+                            const SizedBox(height: 8),
+                            DropdownButtonFormField<String>(
+                              initialValue: _misterFrontierSource,
+                              decoration: const InputDecoration(
+                                labelText: 'Filter',
+                                border: OutlineInputBorder(),
+                              ),
+                              items: _misterFrontierFilters.keys
+                                  .map(
+                                    (value) => DropdownMenuItem(
+                                      value: value,
+                                      child: Text(value),
+                                    ),
+                                  )
+                                  .toList(),
+                              onChanged:
+                                  _isBusy || !_misterFrontierEnabled
+                                  ? null
+                                  : (value) {
+                                      if (value == null) return;
+                                      setState(() {
+                                        _misterFrontierSource = value;
+                                      });
+                                    },
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 12),
+
+                        _buildSectionCard(
+                          icon: Icons.build,
+                          title: 'Tools & Scripts',
+                          subtitle:
+                              'Utility scripts, helper tools, and add-ons.',
+                          children: [
+                            _buildSwitchTile(
+                              value: _arcadeOrganizerEnabled,
+                              onChanged: (value) {
+                                setState(() {
+                                  _arcadeOrganizerEnabled = value;
+                                });
+                              },
+                              title: 'Arcade Organizer',
+                            ),
+                            _buildSwitchTile(
+                              value: _mrExtEnabled,
+                              onChanged: (value) {
+                                setState(() {
+                                  _mrExtEnabled = value;
+                                });
+                              },
+                              title: 'MiSTer Extensions (Wizzo Scripts)',
+                            ),
+                            _buildSwitchTile(
+                              value: _samEnabled,
+                              onChanged: (value) {
+                                setState(() {
+                                  _samEnabled = value;
+                                });
+                              },
+                              title: 'MiSTer Super Attract Mode',
+                            ),
+                            _buildSwitchTile(
+                              value: _tty2OledEnabled,
+                              onChanged: (value) {
+                                setState(() {
+                                  _tty2OledEnabled = value;
+                                });
+                              },
+                              title: 'tty2oled Add-on Script',
+                            ),
+                            _buildSwitchTile(
+                              value: _i2c2OledEnabled,
+                              onChanged: (value) {
+                                setState(() {
+                                  _i2c2OledEnabled = value;
+                                });
+                              },
+                              title: 'i2c2oled Add-on Script',
+                            ),
+                            _buildSwitchTile(
+                              value: _retroSpyEnabled,
+                              onChanged: (value) {
+                                setState(() {
+                                  _retroSpyEnabled = value;
+                                });
+                              },
+                              title: 'RetroSpy Utility',
+                            ),
+                            _buildSwitchTile(
+                              value: _anime0t4kuScriptsEnabled,
+                              onChanged: (value) {
+                                setState(() {
+                                  _anime0t4kuScriptsEnabled = value;
+                                });
+                              },
+                              title: 'Anime0t4ku MiSTer Scripts',
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 12),
+
+                        _buildSectionCard(
+                          icon: Icons.add_box,
+                          title: 'Extra Content',
+                          subtitle:
+                              'Optional databases, ROM content, and wallpaper feeds.',
+                          children: [
+                            _buildSwitchTile(
+                              value: _biosDbEnabled,
+                              onChanged: (value) {
+                                setState(() {
+                                  _biosDbEnabled = value;
+                                });
+                              },
+                              title: 'BIOS Database',
+                            ),
+                            _buildSwitchTile(
+                              value: _arcadeRomsDbEnabled,
+                              onChanged: (value) {
+                                setState(() {
+                                  _arcadeRomsDbEnabled = value;
+                                });
+                              },
+                              title: 'Arcade ROMs Database',
+                            ),
+                            _buildSwitchTile(
+                              value: _uberyojiBootRomsEnabled,
+                              onChanged: (value) {
+                                setState(() {
+                                  _uberyojiBootRomsEnabled = value;
+                                });
+                              },
+                              title: 'Uberyoji Boot ROMs',
+                            ),
+                            _buildSwitchTile(
+                              value: _gbaBordersEnabled,
+                              onChanged: (value) {
+                                setState(() {
+                                  _gbaBordersEnabled = value;
+                                });
+                              },
+                              title: 'Dinierto GBA Borders',
+                            ),
+                            _buildSwitchTile(
+                              value: _anime0t4kuWallpapersEnabled,
+                              onChanged: (value) {
+                                setState(() {
+                                  _anime0t4kuWallpapersEnabled = value;
+                                });
+                              },
+                              title: 'Anime0t4ku Wallpapers',
+                            ),
+                            _buildSwitchTile(
+                              value: _pcnChallengeWallpapersEnabled,
+                              onChanged: (value) {
+                                setState(() {
+                                  _pcnChallengeWallpapersEnabled = value;
+                                });
+                              },
+                              title: 'PCN Challenge Wallpapers',
+                            ),
+                            _buildSwitchTile(
+                              value: _rannySniceWallpapersEnabled,
+                              onChanged: (value) {
+                                setState(() {
+                                  _rannySniceWallpapersEnabled = value;
+                                });
+                              },
+                              title: 'Ranny Snice Wallpapers',
+                            ),
+                            const SizedBox(height: 8),
+                            DropdownButtonFormField<String>(
+                              initialValue: _rannySniceMode,
+                              decoration: const InputDecoration(
+                                labelText: 'Source',
+                                border: OutlineInputBorder(),
+                              ),
+                              items: _rannySniceModeOptions
+                                  .map(
+                                    (value) => DropdownMenuItem(
+                                      value: value,
+                                      child: Text(value),
+                                    ),
+                                  )
+                                  .toList(),
+                              onChanged:
+                                  _isBusy || !_rannySniceWallpapersEnabled
+                                  ? null
+                                  : (value) {
+                                      if (value == null) return;
+                                      setState(() {
+                                        _rannySniceMode = value;
+                                      });
+                                    },
+                            ),
+                            const SizedBox(height: 8),
+                            SwitchListTile(
+                              contentPadding: EdgeInsets.zero,
+                              value: _manualsDbEnabled,
+                              onChanged: _isBusy
+                                  ? null
+                                  : (bool value) {
+                                      setState(() {
+                                        _manualsDbEnabled = value;
+                                        if (value && _manualsDbSelected.isEmpty) {
+                                          _manualsDbSelected = _manualsDbSources
+                                              .map((source) => source.key)
+                                              .toList();
+                                        }
+                                      });
+                                    },
+                              title: const Text('Game Manuals (EN) DBs'),
+                              subtitle: Text(_manualsDbSubtitle()),
+                            ),
+                            Align(
+                              alignment: Alignment.centerLeft,
+                              child: OutlinedButton.icon(
+                                onPressed: _isBusy || !_manualsDbEnabled
+                                    ? null
+                                    : _configureManualsDb,
+                                icon: const Icon(Icons.tune),
+                                label: const Text('Configure Manuals'),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 12),
+
+                        _buildSectionCard(
+                          icon: Icons.groups,
+                          title: 'Community Sources',
+                          subtitle:
+                              'Community-driven sources and member content.',
+                          children: [
+                            _buildSwitchTile(
+                              value: _insertCoinEnabled,
+                              onChanged: (value) {
+                                setState(() {
+                                  _insertCoinEnabled = value;
+                                });
+                              },
+                              title: 'Insert-Coin',
+                            ),
+                            _buildSwitchTile(
+                              value: _pcnPremiumWallpapersEnabled,
+                              onChanged: (value) {
+                                setState(() {
+                                  _pcnPremiumWallpapersEnabled = value;
+                                });
+                              },
+                              title: 'PCN Premium Member Wallpapers',
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 12),
+
+                        _buildRetroAccountCard(),
+                      ],
+                    ),
+                  ),
+                  Padding(
+                    padding: EdgeInsets.fromLTRB(
+                      16,
+                      16,
+                      16,
+                      16 + bottomInset,
+                    ),
+                    child: SizedBox(
+                      width: double.infinity,
+                      child: FilledButton.icon(
+                        onPressed: _isBusy ? null : _saveConfig,
+                        icon: _isSaving
+                            ? const SizedBox(
+                                width: 18,
+                                height: 18,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
+                              )
+                            : const Icon(Icons.save),
+                        label: Text(
+                          _isSaving ? 'Saving...' : 'Save Configuration',
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+      ),
+    );
+  }
+}
