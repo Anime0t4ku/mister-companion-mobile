@@ -490,6 +490,7 @@ class _MiSTerSettingsScreenState extends State<MiSTerSettingsScreen> {
                     '1920x1440@60',
                     '2048x1536@60',
                     '2560x1440@60',
+                    MiSTerSettingsService.customResolutionLabel,
                   ],
                   enabled: controlsEnabled && !directVideo,
                   onChanged: (value) {

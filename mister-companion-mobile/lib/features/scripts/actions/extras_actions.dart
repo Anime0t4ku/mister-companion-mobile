@@ -1501,7 +1501,19 @@ hardcore=0
     return await _pathExists('/media/fat/MiSTer_RA') &&
         await _pathExists('/media/fat/retroachievements.cfg') &&
         await _pathExists('/media/fat/achievement.wav') &&
-        await _globExists('/media/fat/_RA_Cores/*.mgl');
+        await _misterIniHasRaBlock() &&
+        await _expectedRaCoreFilesPresent();
+  }
+
+  Future<bool> _isRaCoresPartiallyInstalled() async {
+    if (await _pathExists('/media/fat/MiSTer_RA')) return true;
+    if (await _pathExists('/media/fat/retroachievements.cfg')) return true;
+    if (await _pathExists('/media/fat/achievement.wav')) return true;
+    if (await _pathExists('/media/fat/Scripts/.config/ra_cores/versions.json')) return true;
+    if (await _globExists('/media/fat/_RA_Cores/*.mgl')) return true;
+    if (await _globExists('/media/fat/_RA_Cores/Cores/*.rbf')) return true;
+    if (await _misterIniHasRaBlock()) return true;
+    return false;
   }
 
 
@@ -1548,9 +1560,11 @@ hardcore=0
     String latestVersion = '';
     String latestError = '';
     final installed = await _isRaCoresFullyInstalled();
-    final configured = installed && (await readRaCoresConfig()).password.trim().isNotEmpty;
+    final partial = !installed && await _isRaCoresPartiallyInstalled();
+    final configured = (installed || partial) &&
+        (await readRaCoresConfig()).password.trim().isNotEmpty;
     String installedVersion = '';
-    if (installed) {
+    if (installed || partial) {
       final versionsText = await _readRemoteText('/media/fat/Scripts/.config/ra_cores/versions.json');
       installedVersion = versionsText.trim().isEmpty ? 'installed' : 'installed';
     }
@@ -1581,19 +1595,21 @@ hardcore=0
       updateAvailable: updateAvailable,
       configured: configured,
       dataFilePresent: false,
-      statusText: !installed
-          ? 'Not installed'
-          : updateAvailable
-              ? 'Update available'
-              : configured
-                  ? 'Installed, configured'
-                  : 'Installed, not configured',
+      statusText: partial
+          ? '⚠ Files missing'
+          : !installed
+              ? '✗ Not installed'
+              : updateAvailable
+                  ? '▲ Update available'
+                  : configured
+                      ? '✓ Installed, configured'
+                      : '✓ Installed, not configured',
       installLabel: installed ? (updateAvailable ? 'Update' : 'Installed') : 'Install',
       installEnabled: !installed || updateAvailable,
       checkUpdatesEnabled: installed,
       uploadEnabled: false,
-      editConfigEnabled: installed,
-      uninstallEnabled: installed,
+      editConfigEnabled: installed || partial,
+      uninstallEnabled: installed || partial,
     );
   }
 

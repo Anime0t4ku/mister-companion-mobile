@@ -76,6 +76,8 @@ class MiSTerSettingsService {
     ],
   };
 
+  static const String customResolutionLabel = 'Custom Resolution';
+
   static const Map<String, String> resolutionMap = {
     '0': '1280x720@60',
     '1': '1024x768@60',
@@ -683,7 +685,9 @@ class MiSTerSettingsService {
         : 'HD Output (Default)';
 
     final videoMode = (settings['video_mode'] ?? '').trim();
-    final resolution = resolutionMap[videoMode] ?? '1920x1080@60';
+    final resolution = videoMode.isNotEmpty && !resolutionMap.containsKey(videoMode)
+        ? customResolutionLabel
+        : resolutionMap[videoMode] ?? '1920x1080@60';
 
     final scaling = scalingMap[(settings['vsync_adjust'] ?? '1').trim()] ??
         'Low Latency';
