@@ -1238,28 +1238,42 @@ hardcore=0
         latestError = e.toString();
       }
     }
-    final installed = await _pathExists('/media/fat/zaparoo/MiSTer_Zaparoo') &&
+    final filesInstalled = await _pathExists('/media/fat/zaparoo/MiSTer_Zaparoo') &&
         await _pathExists('/media/fat/zaparoo/frontend') &&
         await _pathExists('/media/fat/zaparoo/menu_zaparoo.rbf');
-    final installedVersion = installed
+    final frontendEnabled = await _misterIniHasZaparooFrontendEntry();
+    final installedVersion = filesInstalled
         ? (await _readRemoteText('/media/fat/Scripts/.config/zaparoo_frontend/version.txt')).trim()
         : '';
-    final updateAvailable = installed && latestVersion.isNotEmpty && installedVersion != latestVersion;
+    final updateAvailable = filesInstalled && latestVersion.isNotEmpty && installedVersion != latestVersion;
+    final installedButNotEnabled = filesInstalled && !frontendEnabled;
     return DesktopExtraStatusResult(
-      installed: installed,
+      installed: filesInstalled,
       installedVersion: installedVersion,
       latestVersion: latestVersion,
       latestError: latestError,
       updateAvailable: updateAvailable,
-      configured: installed,
+      configured: frontendEnabled,
       dataFilePresent: false,
-      statusText: !installed ? 'Not installed' : updateAvailable ? 'Update available' : 'Installed',
-      installLabel: installed ? (updateAvailable ? 'Update' : 'Installed') : 'Install',
-      installEnabled: !installed || updateAvailable,
-      checkUpdatesEnabled: installed,
+      statusText: !filesInstalled
+          ? 'Not installed'
+          : installedButNotEnabled
+              ? 'Installed but not enabled'
+              : updateAvailable
+                  ? 'Update available'
+                  : 'Installed',
+      installLabel: !filesInstalled
+          ? 'Install'
+          : installedButNotEnabled
+              ? 'Enable Frontend'
+              : updateAvailable
+                  ? 'Update'
+                  : 'Installed',
+      installEnabled: !filesInstalled || installedButNotEnabled || updateAvailable,
+      checkUpdatesEnabled: filesInstalled,
       uploadEnabled: false,
       editConfigEnabled: false,
-      uninstallEnabled: installed,
+      uninstallEnabled: filesInstalled,
     );
   }
 
@@ -1355,6 +1369,36 @@ hardcore=0
     }
 
     return cleanedBody;
+  }
+
+  bool _misterIniTextHasZaparooFrontendEntry(String text) {
+    final normalized = text.replaceAll('\r\n', '\n').replaceAll('\r', '\n');
+    final lines = normalized.split('\n');
+    var inMisterSection = false;
+
+    for (final line in lines) {
+      final trimmed = line.trim();
+      if (trimmed.startsWith('[') && trimmed.endsWith(']')) {
+        inMisterSection = trimmed.toLowerCase() == '[mister]';
+        continue;
+      }
+
+      if (!inMisterSection) continue;
+
+      final entry = _lineKeyValue(line);
+      if (entry == null) continue;
+      if (entry.key == 'main' && entry.value == 'zaparoo/MiSTer_Zaparoo') {
+        return true;
+      }
+    }
+
+    return false;
+  }
+
+  Future<bool> _misterIniHasZaparooFrontendEntry() async {
+    if (!await _pathExists('/media/fat/MiSTer.ini')) return false;
+    final current = await _readRemoteText('/media/fat/MiSTer.ini');
+    return _misterIniTextHasZaparooFrontendEntry(current);
   }
 
   String _patchMisterIniTextForZaparooFrontend(String text) {
@@ -1458,6 +1502,11 @@ hardcore=0
     final patched = _patchMisterIniTextForZaparooFrontend(current);
     await _writeRemoteText('/media/fat/MiSTer.ini', patched);
     log('Updated [MiSTer] section in MiSTer.ini for Zaparoo Frontend');
+  }
+
+  Future<void> enableZaparooFrontend(void Function(String line) log) async {
+    await _patchMisterIniForZaparooFrontend(log);
+    log('Zaparoo Frontend enabled successfully.');
   }
 
   Future<void> uninstallZaparooFrontend(void Function(String line) log) async {

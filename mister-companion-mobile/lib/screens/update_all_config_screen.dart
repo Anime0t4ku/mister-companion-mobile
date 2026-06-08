@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
 import 'package:url_launcher/url_launcher.dart';
 
 import '../features/scripts/actions/retroaccount_actions.dart';
@@ -19,6 +20,9 @@ class _UpdateAllConfigScreenState extends State<UpdateAllConfigScreen> {
   late final RetroAccountActions _retroAccountActions;
 
   static const String _mainDownloaderPath = '/media/fat/downloader.ini';
+  static const String _misterIniPath = '/media/fat/MiSTer.ini';
+  static const String _fallbackMisterIniUrl =
+      'https://raw.githubusercontent.com/Anime0t4ku/mister-companion/main/assets/MiSTer_example.ini';
   static const String _arcadeDownloaderPath =
       '/media/fat/downloader_arcade_roms_db.ini';
   static const String _biosDownloaderPath = '/media/fat/downloader_bios_db.ini';
@@ -84,6 +88,8 @@ db_url = https://raw.githubusercontent.com/theypsilon/Update_All_MiSTer/db/updat
   bool _pcnChallengeWallpapersEnabled = false;
   bool _pcnPremiumWallpapersEnabled = false;
   bool _anime0t4kuScriptsEnabled = false;
+  bool _zaparooEnabled = false;
+  bool _zaparooFrontendEnabled = false;
   bool _rannySniceWallpapersEnabled = false;
   String _rannySniceMode = 'All Wallpapers';
 
@@ -291,6 +297,224 @@ db_url = https://raw.githubusercontent.com/theypsilon/Update_All_MiSTer/db/updat
     return '';
   }
 
+  MapEntry<String, String>? _lineKeyValue(String line) {
+    final trimmed = line.trim();
+    if (trimmed.isEmpty || trimmed.startsWith('#') || trimmed.startsWith(';')) {
+      return null;
+    }
+
+    final separator = trimmed.indexOf('=');
+    if (separator < 0) return null;
+
+    final key = trimmed.substring(0, separator).trim().toLowerCase();
+    final value = trimmed.substring(separator + 1).trim();
+    return MapEntry(key, value);
+  }
+
+  List<String> _stripZaparooFrontendEntriesFromSectionBody(
+    List<String> sectionBody,
+  ) {
+    final cleanedBody = <String>[];
+    var index = 0;
+
+    while (index < sectionBody.length) {
+      final line = sectionBody[index];
+      final stripped = line.trim();
+
+      if (stripped == '```' || stripped == '```ini') {
+        final blockLines = <String>[line];
+        index += 1;
+
+        while (index < sectionBody.length) {
+          blockLines.add(sectionBody[index]);
+          if (sectionBody[index].trim() == '```') {
+            index += 1;
+            break;
+          }
+          index += 1;
+        }
+
+        final blockText = blockLines
+            .join('\n')
+            .replaceAll('\r\n', '\n')
+            .replaceAll('\r', '\n');
+        if (blockText.contains('main=zaparoo/MiSTer_Zaparoo') ||
+            blockText.contains('alt_launcher=zaparoo/launcher')) {
+          continue;
+        }
+
+        cleanedBody.addAll(blockLines);
+        continue;
+      }
+
+      final entry = _lineKeyValue(line);
+      if (entry != null) {
+        if (entry.key == 'main' && entry.value == 'zaparoo/MiSTer_Zaparoo') {
+          index += 1;
+          continue;
+        }
+        if (entry.key == 'alt_launcher' && entry.value == 'zaparoo/launcher') {
+          index += 1;
+          continue;
+        }
+      }
+
+      cleanedBody.add(line);
+      index += 1;
+    }
+
+    return cleanedBody;
+  }
+
+  bool _misterIniTextHasZaparooFrontendEntry(String text) {
+    final normalized = text.replaceAll('\r\n', '\n').replaceAll('\r', '\n');
+    final lines = normalized.split('\n');
+    var inMisterSection = false;
+
+    for (final line in lines) {
+      final trimmed = line.trim();
+      if (trimmed.startsWith('[') && trimmed.endsWith(']')) {
+        inMisterSection = trimmed.toLowerCase() == '[mister]';
+        continue;
+      }
+
+      if (!inMisterSection) continue;
+
+      final entry = _lineKeyValue(line);
+      if (entry == null) continue;
+      if (entry.key == 'main' && entry.value == 'zaparoo/MiSTer_Zaparoo') {
+        return true;
+      }
+    }
+
+    return false;
+  }
+
+  String _patchMisterIniTextForZaparooFrontend(String text) {
+    final normalized = text.replaceAll('\r\n', '\n').replaceAll('\r', '\n');
+    final lines = normalized.split('\n');
+    if (lines.isNotEmpty && lines.last.isEmpty) {
+      lines.removeLast();
+    }
+
+    final start = lines.indexWhere((line) => line.trim().toLowerCase() == '[mister]');
+    if (start == -1) {
+      final patched = <String>[
+        '[MiSTer]',
+        '',
+        'main=zaparoo/MiSTer_Zaparoo',
+        '',
+        ...lines,
+      ];
+      return '${patched.join('\n').trimRight()}\n';
+    }
+
+    var end = lines.length;
+    for (var i = start + 1; i < lines.length; i++) {
+      if (lines[i].trim().startsWith('[')) {
+        end = i;
+        break;
+      }
+    }
+
+    final before = lines.sublist(0, start + 1);
+    final sectionBody = lines.sublist(start + 1, end);
+    final after = lines.sublist(end);
+    final cleanedBody = _stripZaparooFrontendEntriesFromSectionBody(sectionBody);
+
+    while (cleanedBody.isNotEmpty && cleanedBody.last.trim().isEmpty) {
+      cleanedBody.removeLast();
+    }
+
+    final patched = <String>[];
+    patched.addAll(before);
+    patched.addAll(cleanedBody);
+    patched.add('');
+    patched.add('main=zaparoo/MiSTer_Zaparoo');
+
+    if (after.isNotEmpty) {
+      patched.add('');
+      patched.addAll(after);
+    }
+
+    return '${patched.join('\n').trimRight()}\n';
+  }
+
+  String _removeZaparooFrontendEntriesFromMisterIniText(String text) {
+    final normalized = text.replaceAll('\r\n', '\n').replaceAll('\r', '\n');
+    final lines = normalized.split('\n');
+    if (lines.isNotEmpty && lines.last.isEmpty) {
+      lines.removeLast();
+    }
+
+    final start = lines.indexWhere((line) => line.trim().toLowerCase() == '[mister]');
+    if (start == -1) {
+      final trimmed = lines.join('\n').trimRight();
+      return trimmed.isEmpty ? '' : '$trimmed\n';
+    }
+
+    var end = lines.length;
+    for (var i = start + 1; i < lines.length; i++) {
+      if (lines[i].trim().startsWith('[')) {
+        end = i;
+        break;
+      }
+    }
+
+    final before = lines.sublist(0, start + 1);
+    final sectionBody = lines.sublist(start + 1, end);
+    final after = lines.sublist(end);
+    final cleanedBody = _stripZaparooFrontendEntriesFromSectionBody(sectionBody);
+
+    while (cleanedBody.isNotEmpty && cleanedBody.last.trim().isEmpty) {
+      cleanedBody.removeLast();
+    }
+
+    final patched = <String>[];
+    patched.addAll(before);
+    patched.addAll(cleanedBody);
+
+    if (after.isNotEmpty) {
+      if (patched.isNotEmpty && patched.last.trim().isNotEmpty) {
+        patched.add('');
+      }
+      patched.addAll(after);
+    }
+
+    final trimmed = patched.join('\n').trimRight();
+    return trimmed.isEmpty ? '' : '$trimmed\n';
+  }
+
+  Future<void> _ensureMisterIniExists() async {
+    final current = await _readRemoteFile(_misterIniPath);
+    if (current.trim().isNotEmpty) return;
+
+    try {
+      final response = await http.get(Uri.parse(_fallbackMisterIniUrl));
+      if (response.statusCode == 200 && response.body.trim().isNotEmpty) {
+        await _writeRemoteFile(_misterIniPath, response.body);
+      }
+    } catch (_) {
+      await _writeRemoteFile(_misterIniPath, '[MiSTer]\n');
+    }
+  }
+
+  Future<void> _saveZaparooFrontendEnabledState() async {
+    if (_zaparooFrontendEnabled) {
+      await _ensureMisterIniExists();
+      final current = await _readRemoteFile(_misterIniPath);
+      final patched = _patchMisterIniTextForZaparooFrontend(current);
+      await _writeRemoteFile(_misterIniPath, patched);
+      return;
+    }
+
+    final current = await _readRemoteFile(_misterIniPath);
+    if (current.trim().isEmpty) return;
+
+    final updated = _removeZaparooFrontendEntriesFromMisterIniText(current);
+    await _writeRemoteFile(_misterIniPath, updated);
+  }
+
   List<String> _parseManualsDbSelected(String text) {
     final selected = <String>[];
 
@@ -468,6 +692,7 @@ db_url = https://raw.githubusercontent.com/theypsilon/Update_All_MiSTer/db/updat
       final biosText = await _readRemoteFile(_biosDownloaderPath);
       final manualsDbText = await _readRemoteFile(_manualsDbDownloaderPath);
       final arcadeOrganizerText = await _readRemoteFile(_arcadeOrganizerIniPath);
+      final misterIniText = await _readRemoteFile(_misterIniPath);
       final jsonText = await _readRemoteFile(_updateAllJsonPath);
 
       final mergedIni = [mainText, arcadeText, biosText, manualsDbText]
@@ -575,6 +800,10 @@ db_url = https://raw.githubusercontent.com/theypsilon/Update_All_MiSTer/db/updat
             _sectionEnabledInText(mergedIni, 'pcn_premium_wallpapers');
         _anime0t4kuScriptsEnabled =
             _sectionEnabledInText(mergedIni, 'anime0t4ku_mister_scripts');
+        _zaparooEnabled =
+            _sectionEnabledInText(mergedIni, 'ZaparooProject/Zaparoo_MiSTer');
+        _zaparooFrontendEnabled =
+            _misterIniTextHasZaparooFrontendEntry(misterIniText);
         _rannySniceWallpapersEnabled = _sectionEnabledInText(
           mergedIni,
           'Ranny-Snice/Ranny-Snice-Wallpapers',
@@ -1030,6 +1259,13 @@ db_url = https://raw.githubusercontent.com/theypsilon/Update_All_MiSTer/db/updat
         ],
       );
       setMainSection(
+        'ZaparooProject/Zaparoo_MiSTer',
+        _zaparooEnabled,
+        [
+          'db_url = https://raw.githubusercontent.com/ZaparooProject/Zaparoo_MiSTer/db/db.json.zip',
+        ],
+      );
+      setMainSection(
         'Ranny-Snice/Ranny-Snice-Wallpapers',
         _rannySniceWallpapersEnabled,
         _rannySniceMode == '16:9 Wallpapers'
@@ -1095,6 +1331,8 @@ db_url = https://raw.githubusercontent.com/theypsilon/Update_All_MiSTer/db/updat
       } else {
         await _removeRemoteFile(_arcadeOrganizerIniPath);
       }
+
+      await _saveZaparooFrontendEnabledState();
 
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -1651,6 +1889,27 @@ db_url = https://raw.githubusercontent.com/theypsilon/Update_All_MiSTer/db/updat
                                 });
                               },
                               title: 'Anime0t4ku MiSTer Scripts',
+                            ),
+                            _buildSwitchTile(
+                              value: _zaparooEnabled,
+                              onChanged: (value) {
+                                setState(() {
+                                  _zaparooEnabled = value;
+                                });
+                              },
+                              title: 'Zaparoo',
+                            ),
+                            Padding(
+                              padding: const EdgeInsets.only(left: 24.0),
+                              child: _buildSwitchTile(
+                                value: _zaparooFrontendEnabled,
+                                onChanged: (value) {
+                                  setState(() {
+                                    _zaparooFrontendEnabled = value;
+                                  });
+                                },
+                                title: 'Enable Zaparoo Frontend',
+                              ),
                             ),
                           ],
                         ),

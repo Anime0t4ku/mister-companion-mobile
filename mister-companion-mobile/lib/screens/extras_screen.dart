@@ -353,13 +353,31 @@ class _ExtrasScreenState extends State<ExtrasScreen> {
   Future<void> _installOrUpdateZaparooFrontend() async {
     if (!_connectionService.isConnected || _isBusy) return;
 
-    final updating = _zaparooFrontendStatus?.updateAvailable ?? false;
+    final status = _zaparooFrontendStatus;
+    final enableOnly = (status?.installed ?? false) && !(status?.configured ?? false);
+    final updating = status?.updateAvailable ?? false;
     final success = await _runTaskScreen(
-      title: updating ? 'Update Zaparoo Frontend' : 'Install Zaparoo Frontend',
-      runningLabel: updating ? 'Updating Zaparoo Frontend...' : 'Installing Zaparoo Frontend...',
-      completedLabel: updating ? 'Zaparoo Frontend updated successfully.' : 'Zaparoo Frontend installed successfully.',
+      title: enableOnly
+          ? 'Enable Zaparoo Frontend'
+          : updating
+              ? 'Update Zaparoo Frontend'
+              : 'Install Zaparoo Frontend',
+      runningLabel: enableOnly
+          ? 'Enabling Zaparoo Frontend...'
+          : updating
+              ? 'Updating Zaparoo Frontend...'
+              : 'Installing Zaparoo Frontend...',
+      completedLabel: enableOnly
+          ? 'Zaparoo Frontend enabled successfully.'
+          : updating
+              ? 'Zaparoo Frontend updated successfully.'
+              : 'Zaparoo Frontend installed successfully.',
       taskRunner: (onLogLine) async {
-        await _desktopExtrasActions.installOrUpdateZaparooFrontend(onLogLine);
+        if (enableOnly) {
+          await _desktopExtrasActions.enableZaparooFrontend(onLogLine);
+        } else {
+          await _desktopExtrasActions.installOrUpdateZaparooFrontend(onLogLine);
+        }
         return const StreamedCommandResult(success: true, output: '', error: '');
       },
     );
@@ -368,8 +386,9 @@ class _ExtrasScreenState extends State<ExtrasScreen> {
 
     final rebootNow = await _confirm(
       title: 'Reboot MiSTer?',
-      message:
-          'Zaparoo Frontend was installed or updated.\n\nPlease reboot your MiSTer to apply the changes. Do you want to reboot now?',
+      message: enableOnly
+          ? 'Zaparoo Frontend was enabled.\n\nPlease reboot your MiSTer to apply the changes. Do you want to reboot now?'
+          : 'Zaparoo Frontend was installed or updated.\n\nPlease reboot your MiSTer to apply the changes. Do you want to reboot now?',
       actionLabel: 'Reboot',
     );
 
