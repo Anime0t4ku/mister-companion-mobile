@@ -3,7 +3,7 @@ import 'dart:collection';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:flutter/services.dart' show rootBundle;
+import 'package:http/http.dart' as http;
 
 import 'connection_service.dart';
 
@@ -14,11 +14,72 @@ const String remoteConfigDir = '/media/fat/Scripts/.config/companion_remote';
 const String remoteDaemonPath =
     '/media/fat/Scripts/.config/companion_remote/companion_remote_daemon';
 const String remoteStartupPath = '/media/fat/linux/user-startup.sh';
+const String remoteScriptRawUrl =
+    'https://raw.githubusercontent.com/Anime0t4ku/mister-companion/main/mister-companion/assets/companion_remote.sh';
 
 String remoteWebSocketUrl(String host) {
   final cleanHost = host.trim();
   if (cleanHost.isEmpty) return '';
   return 'ws://$cleanHost:$remoteDaemonPort$remoteWsPath';
+}
+
+
+int compareVersionStrings(String a, String b) {
+  final left = a.trim();
+  final right = b.trim();
+
+  if (left == right) return 0;
+  if (left.isEmpty && right.isEmpty) return 0;
+  if (left.isEmpty) return -1;
+  if (right.isEmpty) return 1;
+
+  final leftParts = left.split(RegExp(r'[^0-9]+'));
+  final rightParts = right.split(RegExp(r'[^0-9]+'));
+  final maxLength = leftParts.length > rightParts.length
+      ? leftParts.length
+      : rightParts.length;
+
+  for (var i = 0; i < maxLength; i += 1) {
+    final leftValue = i < leftParts.length
+        ? int.tryParse(leftParts[i]) ?? 0
+        : 0;
+    final rightValue = i < rightParts.length
+        ? int.tryParse(rightParts[i]) ?? 0
+        : 0;
+
+    if (leftValue < rightValue) return -1;
+    if (leftValue > rightValue) return 1;
+  }
+
+  return left.compareTo(right);
+}
+
+String parseRemoteScriptVersion(String scriptText) {
+  final patterns = <RegExp>[
+    RegExp(r'''^\s*SCRIPT_VERSION\s*=\s*["']([^"']+)["']''', multiLine: true),
+    RegExp(r'''^\s*COMPANION_REMOTE_VERSION\s*=\s*["']([^"']+)["']''', multiLine: true),
+    RegExp(r'''^\s*REMOTE_VERSION\s*=\s*["']([^"']+)["']''', multiLine: true),
+    RegExp(r'''^\s*VERSION\s*=\s*["']([^"']+)["']''', multiLine: true),
+  ];
+
+  for (final pattern in patterns) {
+    final match = pattern.firstMatch(scriptText);
+    if (match != null) {
+      return (match.group(1) ?? '').trim();
+    }
+  }
+
+  return '';
+}
+
+class RemoteScriptDownload {
+  final String scriptText;
+  final String version;
+
+  const RemoteScriptDownload({
+    required this.scriptText,
+    required this.version,
+  });
 }
 
 class RemoteDaemonStatus {
@@ -29,6 +90,8 @@ class RemoteDaemonStatus {
   final bool portListening;
   final bool startupEnabled;
   final String version;
+  final String latestVersion;
+  final bool updateAvailable;
   final String rawOutput;
   final String error;
 
@@ -40,13 +103,36 @@ class RemoteDaemonStatus {
     this.portListening = false,
     this.startupEnabled = false,
     this.version = '',
+    this.latestVersion = '',
+    this.updateAvailable = false,
     this.rawOutput = '',
     this.error = '',
   });
 
   bool get installed => scriptExists && configDirExists && daemonExists;
   bool get running => processRunning || portListening;
-  bool get ready => installed && running && portListening;
+  bool get needsUpdate => installed && updateAvailable;
+  bool get ready => installed && !needsUpdate && running && portListening;
+
+  RemoteDaemonStatus copyWith({
+    String? latestVersion,
+    bool? updateAvailable,
+    String? error,
+  }) {
+    return RemoteDaemonStatus(
+      scriptExists: scriptExists,
+      configDirExists: configDirExists,
+      daemonExists: daemonExists,
+      processRunning: processRunning,
+      portListening: portListening,
+      startupEnabled: startupEnabled,
+      version: version,
+      latestVersion: latestVersion ?? this.latestVersion,
+      updateAvailable: updateAvailable ?? this.updateAvailable,
+      rawOutput: rawOutput,
+      error: error ?? this.error,
+    );
+  }
 
   static bool _parseBool(String value) {
     final clean = value.trim().toLowerCase();
@@ -120,8 +206,17 @@ STARTUP_PATH='$remoteStartupPath'
 PORT='$remoteDaemonPort'
 
 if [ -f "\$SCRIPT_PATH" ]; then
-    sh "\$SCRIPT_PATH" status --unattended
-    exit 0
+    STATUS_OUTPUT=\$(sh "\$SCRIPT_PATH" status --unattended 2>/dev/null)
+    STATUS_RESULT=\$?
+
+    if [ \$STATUS_RESULT -eq 0 ] && echo "\$STATUS_OUTPUT" | grep '=' >/dev/null 2>&1; then
+        echo "\$STATUS_OUTPUT"
+        if ! echo "\$STATUS_OUTPUT" | grep '^version=' >/dev/null 2>&1; then
+            installed_version=\$(grep -E '^(SCRIPT_VERSION|COMPANION_REMOTE_VERSION|REMOTE_VERSION|VERSION)=' "\$SCRIPT_PATH" 2>/dev/null | head -n 1 | sed -E 's/^[^=]+=//' | tr -d '"'"'"' ')
+            echo "version=\$installed_version"
+        fi
+        exit 0
+    fi
 fi
 
 echo_bool() {
@@ -161,8 +256,13 @@ echo "config_dir_exists=\$config_dir_exists"
 echo "daemon_exists=\$daemon_exists"
 echo "process_running=\$process_running"
 echo "port_listening=\$port_listening"
+installed_version=""
+if [ -f "\$SCRIPT_PATH" ]; then
+    installed_version=\$(grep -E '^(SCRIPT_VERSION|COMPANION_REMOTE_VERSION|REMOTE_VERSION|VERSION)=' "\$SCRIPT_PATH" 2>/dev/null | head -n 1 | sed -E 's/^[^=]+=//' | tr -d '"'"'"' ')
+fi
+
 echo "startup_enabled=\$startup_enabled"
-echo "version="
+echo "version=\$installed_version"
 """;
 
     try {
@@ -170,10 +270,56 @@ echo "version="
       if (!result.success) {
         return RemoteDaemonStatus(error: result.message);
       }
-      return RemoteDaemonStatus.fromOutput(result.message);
+      final status = RemoteDaemonStatus.fromOutput(result.message);
+
+      if (!status.installed) {
+        return status;
+      }
+
+      try {
+        final latest = await fetchLatestScript();
+        final installedVersion = status.version.trim();
+        final latestVersion = latest.version.trim();
+        final updateAvailable = latestVersion.isNotEmpty &&
+            (installedVersion.isEmpty ||
+                compareVersionStrings(installedVersion, latestVersion) < 0);
+
+        return status.copyWith(
+          latestVersion: latestVersion,
+          updateAvailable: updateAvailable,
+        );
+      } catch (e) {
+        return status.copyWith(
+          error: status.error.isEmpty
+              ? 'Could not check GitHub Companion Remote version: $e'
+              : '${status.error}\nCould not check GitHub Companion Remote version: $e',
+        );
+      }
     } catch (e) {
       return RemoteDaemonStatus(error: e.toString());
     }
+  }
+
+  Future<RemoteScriptDownload> fetchLatestScript() async {
+    final uri = Uri.parse(remoteScriptRawUrl);
+    final response = await http.get(uri).timeout(const Duration(seconds: 20));
+
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw StateError(
+        'GitHub returned HTTP ${response.statusCode} while downloading Companion Remote.',
+      );
+    }
+
+    final scriptText = response.body;
+    if (!scriptText.contains('Companion Remote') ||
+        !scriptText.contains('companion_remote_daemon')) {
+      throw StateError('Downloaded Companion Remote script does not look valid.');
+    }
+
+    return RemoteScriptDownload(
+      scriptText: scriptText,
+      version: parseRemoteScriptVersion(scriptText),
+    );
   }
 
   Future<String> install() async {
@@ -181,9 +327,9 @@ echo "version="
       throw StateError('Not connected to MiSTer.');
     }
 
-    final scriptText = await rootBundle.loadString('assets/companion_remote.sh');
+    final latestScript = await fetchLatestScript();
     final uploadResult = await _connectionService.uploadBytes(
-      bytes: utf8.encode(scriptText),
+      bytes: utf8.encode(latestScript.scriptText),
       remotePath: remoteScriptPath,
       createDirectories: true,
     );
@@ -195,7 +341,7 @@ echo "version="
     final command = """
 chmod +x ${_quote(remoteScriptPath)}
 
-echo "Installing Companion Remote..."
+echo "Installing or updating Companion Remote..."
 sh ${_quote(remoteScriptPath)} install --unattended
 INSTALL_RESULT=\$?
 
@@ -386,11 +532,11 @@ echo "OK: Companion Remote uninstalled."
     String command;
 
     if (clean == 'install') {
-      onLogLine?.call('Uploading Companion Remote script...');
+      onLogLine?.call('Downloading Companion Remote script from GitHub...');
 
-      final scriptText = await rootBundle.loadString('assets/companion_remote.sh');
+      final latestScript = await fetchLatestScript();
       final uploadResult = await _connectionService.uploadBytes(
-        bytes: utf8.encode(scriptText),
+        bytes: utf8.encode(latestScript.scriptText),
         remotePath: remoteScriptPath,
         createDirectories: true,
       );
@@ -406,7 +552,7 @@ echo "OK: Companion Remote uninstalled."
       command = """
 chmod +x ${_quote(remoteScriptPath)}
 
-echo "Installing Companion Remote..."
+echo "Installing or updating Companion Remote..."
 sh ${_quote(remoteScriptPath)} install --unattended
 INSTALL_RESULT=\$?
 
@@ -591,12 +737,16 @@ class RemoteWebSocketClient {
   }
 
   Future<void> close() async {
-    final socket = _socket;
-    if (socket == null) return;
-
     try {
       await releaseAll();
     } catch (_) {}
+
+    await _forceClose();
+  }
+
+  Future<void> _forceClose() async {
+    final socket = _socket;
+    if (socket == null) return;
 
     _socket = null;
     _messageQueue.clear();
@@ -660,6 +810,15 @@ class RemoteWebSocketClient {
   }
 
   Future<Map<String, dynamic>> sendJson(Map<String, dynamic> payload) async {
+    try {
+      return await _sendJsonOnce(payload);
+    } catch (_) {
+      await _forceClose();
+      return _sendJsonOnce(payload);
+    }
+  }
+
+  Future<Map<String, dynamic>> _sendJsonOnce(Map<String, dynamic> payload) async {
     if (_socket == null) {
       await connect();
     }

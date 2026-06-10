@@ -30,6 +30,7 @@ class _RemoteScreenState extends State<RemoteScreen> {
   String _installedText = 'Unknown';
   String _runningText = 'Unknown';
   String _startupText = 'Unknown';
+  String _versionText = 'Unknown';
 
   bool get _connected => _connectionService.isConnected;
   bool get _isBusy => _isRefreshing || _isCommandBusy;
@@ -79,6 +80,7 @@ class _RemoteScreenState extends State<RemoteScreen> {
     _installedText = 'Not Installed';
     _runningText = 'Not Running';
     _startupText = 'Disabled';
+    _versionText = 'Unknown';
     _appendOutput('Connect to a MiSTer before using Remote.');
   }
 
@@ -86,6 +88,7 @@ class _RemoteScreenState extends State<RemoteScreen> {
     _installedText = 'Checking...';
     _runningText = 'Checking...';
     _startupText = 'Checking...';
+    _versionText = 'Checking...';
   }
 
   void _appendOutput(String text) {}
@@ -119,12 +122,15 @@ class _RemoteScreenState extends State<RemoteScreen> {
         _installedText = status.installed ? 'Installed' : 'Not Installed';
         _runningText = status.running ? 'Running' : 'Not Running';
         _startupText = status.startupEnabled ? 'Enabled' : 'Disabled';
+        _versionText = _formatVersionText(status);
 
         if (status.error.isNotEmpty) {
           _appendOutput('Status check failed: ${status.error}');
         }
 
-        if (status.ready) {
+        if (status.needsUpdate) {
+          _appendOutput('Companion Remote update is available.');
+        } else if (status.ready) {
           _appendOutput('Companion Remote daemon is installed and running.');
         } else if (status.installed) {
           _appendOutput(
@@ -249,7 +255,9 @@ class _RemoteScreenState extends State<RemoteScreen> {
   String _daemonCommandTitle(String commandName) {
     switch (commandName) {
       case 'install':
-        return 'Install Remote Daemon';
+        return (_lastStatus?.installed == true)
+            ? 'Update Remote Daemon'
+            : 'Install Remote Daemon';
       case 'uninstall':
         return 'Uninstall Remote Daemon';
       case 'start-stop':
@@ -359,6 +367,23 @@ class _RemoteScreenState extends State<RemoteScreen> {
   }
 
 
+  String _formatVersionText(RemoteDaemonStatus status) {
+    if (!status.installed) return 'Not Installed';
+
+    final installed = status.version.trim().isEmpty
+        ? 'Unknown'
+        : status.version.trim();
+    final latest = status.latestVersion.trim();
+
+    if (status.needsUpdate) {
+      if (latest.isEmpty) return '$installed, Update Available';
+      return '$installed, Update Available ($latest)';
+    }
+
+    if (latest.isEmpty || latest == installed) return installed;
+    return '$installed, Latest $latest';
+  }
+
   Widget _buildConnectionPanel(BuildContext context) {
     final theme = Theme.of(context);
     final isConnected = _connectionService.isConnected;
@@ -404,6 +429,7 @@ class _RemoteScreenState extends State<RemoteScreen> {
             _StatusRow(label: 'Installed', value: _installedText),
             _StatusRow(label: 'Running', value: _runningText),
             _StatusRow(label: 'Start on boot', value: _startupText),
+            _StatusRow(label: 'Version', value: _versionText),
           ],
         ),
       ),
@@ -417,10 +443,11 @@ class _RemoteScreenState extends State<RemoteScreen> {
     final running = status?.running == true;
     final scriptExists = status?.scriptExists == true;
     final startupEnabled = status?.startupEnabled == true;
+    final needsUpdate = status?.needsUpdate == true;
 
     final canRefresh = connected && !_isBusy;
-    final canInstall = connected && !_isBusy && !installed;
-    final canManage = connected && !_isBusy && installed && scriptExists;
+    final canInstall = connected && !_isBusy && (!installed || needsUpdate);
+    final canManage = connected && !_isBusy && installed && scriptExists && !needsUpdate;
     final canUninstall = connected && !_isBusy && installed;
 
     return Card(
@@ -441,7 +468,7 @@ class _RemoteScreenState extends State<RemoteScreen> {
                 ),
                 FilledButton(
                   onPressed: canInstall ? () => _runDaemonCommand('install') : null,
-                  child: const Text('Install'),
+                  child: Text(installed ? 'Update' : 'Install'),
                 ),
                 FilledButton(
                   onPressed:
