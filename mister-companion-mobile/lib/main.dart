@@ -1,22 +1,28 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'screens/app_settings_screen.dart';
 import 'screens/connection_screen.dart';
 import 'screens/device_screen.dart';
 import 'screens/extras_screen.dart';
+import 'screens/manual_reader_screen.dart';
 import 'screens/mister_settings_screen.dart';
 import 'screens/remote_screen.dart';
+import 'screens/retroachievements_screen.dart';
 import 'screens/scripts_screen.dart';
 import 'screens/wallpapers_screen.dart';
 import 'services/connection_service.dart';
+import 'services/foreground_connection_service.dart';
 
 const _brandPurple = Color(0xFF6750A4);
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
+  FlutterForegroundTask.initCommunicationPort();
   runApp(const MiSTerCompanionApp());
 }
 
@@ -53,6 +59,7 @@ class _MiSTerCompanionAppState extends State<MiSTerCompanionApp>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _connectionService.setAppInBackground(false);
+    unawaited(ForegroundConnectionService.instance.initialize());
     _loadThemeMode();
 
     TabActions.setThemeMode = _setThemeMode;
@@ -111,7 +118,6 @@ class _MiSTerCompanionAppState extends State<MiSTerCompanionApp>
     final shouldTryReconnect =
         _didEnterBackground &&
         _wasConnectedBeforeBackground &&
-        !_connectionService.isConnected &&
         !_isReconnectInProgress;
 
     _didEnterBackground = false;
@@ -123,7 +129,7 @@ class _MiSTerCompanionAppState extends State<MiSTerCompanionApp>
 
     _isReconnectInProgress = true;
     try {
-      await _connectionService.reconnectLastConnection();
+      await _connectionService.validateOrReconnect();
     } finally {
       _isReconnectInProgress = false;
     }
@@ -252,9 +258,12 @@ class _MainNavigationScreenState extends State<MainNavigationScreen>
     'Device',
     'Scripts',
     'Wallpapers',
-    'Settings',
+    'MiSTer Settings',
     'Extras',
     'Remote',
+    'Manual Reader',
+    'RetroAchievements',
+    'App Settings',
   ];
 
   static const List<_NavItem> _navItems = [
@@ -262,9 +271,12 @@ class _MainNavigationScreenState extends State<MainNavigationScreen>
     _NavItem(title: 'Device', icon: Icons.memory),
     _NavItem(title: 'Scripts', icon: Icons.terminal),
     _NavItem(title: 'Wallpapers', icon: Icons.wallpaper),
-    _NavItem(title: 'Settings', icon: Icons.settings),
+    _NavItem(title: 'MiSTer Settings', icon: Icons.tune),
     _NavItem(title: 'Extras', icon: Icons.extension),
     _NavItem(title: 'Remote', icon: Icons.gamepad),
+    _NavItem(title: 'Manual Reader', icon: Icons.menu_book),
+    _NavItem(title: 'RetroAchievements', icon: Icons.emoji_events),
+    _NavItem(title: 'App Settings', icon: Icons.settings),
   ];
 
   final List<Widget> _screens = const [
@@ -275,6 +287,9 @@ class _MainNavigationScreenState extends State<MainNavigationScreen>
     MiSTerSettingsScreen(),
     ExtrasScreen(),
     RemoteScreen(),
+    ManualReaderScreen(),
+    RetroAchievementsScreen(),
+    AppSettingsScreen(),
   ];
 
   bool get _isMenuVisible =>

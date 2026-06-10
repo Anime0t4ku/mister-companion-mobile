@@ -5,6 +5,8 @@ import 'dart:typed_data';
 
 import 'package:dartssh2/dartssh2.dart';
 
+import 'foreground_connection_service.dart';
+
 class ConnectionResult {
   final bool success;
   final String message;
@@ -262,6 +264,7 @@ class ConnectionService {
       socket,
       username: username,
       onPasswordRequest: () => password,
+      keepAliveInterval: const Duration(seconds: 10),
     );
 
     await client.run('echo connected');
@@ -396,7 +399,7 @@ class ConnectionService {
     required String username,
     required String password,
   }) async {
-    await disconnect();
+    await disconnect(stopForegroundService: false);
 
     try {
       final socket = await SSHSocket.connect(host, 22);
@@ -405,6 +408,7 @@ class ConnectionService {
         socket,
         username: username,
         onPasswordRequest: () => password,
+        keepAliveInterval: const Duration(seconds: 10),
       );
 
       final result = await client.run('echo connected');
@@ -421,6 +425,8 @@ class ConnectionService {
       _lastUsername = username;
       _lastPassword = password;
 
+      unawaited(syncForegroundConnection());
+
       return ConnectionResult(
         success: true,
         message: output.isEmpty ? 'Connected successfully.' : output,
@@ -435,10 +441,36 @@ class ConnectionService {
     }
   }
 
-  Future<void> disconnect() async {
+  Future<void> disconnect({bool stopForegroundService = true}) async {
     final client = _client;
     _markDisconnected();
     await _cleanupClient(client);
+
+    if (stopForegroundService) {
+      await ForegroundConnectionService.instance.stop();
+    }
+  }
+
+  Future<void> syncForegroundConnection() async {
+    final host = _connectedHost ?? _lastHost;
+    final name = _connectedName ?? _lastName;
+    final username = _lastUsername;
+    final password = _lastPassword;
+
+    if (!_connected ||
+        host == null ||
+        name == null ||
+        username == null ||
+        password == null) {
+      return;
+    }
+
+    await ForegroundConnectionService.instance.syncConnectedSession(
+      host: host,
+      name: name,
+      username: username,
+      password: password,
+    );
   }
 
   Future<ConnectionResult> runCommand(String command) async {
@@ -1057,6 +1089,30 @@ class ConnectionService {
         socket?.destroy();
       } catch (_) {}
     }
+  }
+
+
+  Future<ConnectionResult> validateOrReconnect() async {
+    final client = _client;
+
+    if (_isClientStillUsable(client)) {
+      try {
+        await client!.run('true').timeout(const Duration(seconds: 3));
+        await syncForegroundConnection();
+        return const ConnectionResult(
+          success: true,
+          message: 'Connection restored.',
+        );
+      } catch (_) {
+        await _cleanupClient(client);
+        _markDisconnected();
+      }
+    } else {
+      await _cleanupClient(client);
+      _markDisconnected();
+    }
+
+    return reconnectLastConnection();
   }
 
   Future<ConnectionResult> reconnectLastConnection() async {

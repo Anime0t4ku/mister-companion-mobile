@@ -22,10 +22,6 @@ class SyncthingActions {
     required this.scriptsService,
   });
 
-  String _quote(String value) {
-    return "'${value.replaceAll("'", "'\"'\"'")}'";
-  }
-
   Future<bool> isStartOnBootEnabled() async {
     final result = await connectionService.runCommand(
       "grep -F '/media/fat/Scripts/.config/syncthing/syncthing_service.sh' /media/fat/linux/user-startup.sh 2>/dev/null && echo enabled || echo disabled",
@@ -52,11 +48,8 @@ class SyncthingActions {
           'mister_companion_syncthing_',
         );
         final outPath = '${tempDir.path}${Platform.pathSeparator}syncthing';
-        final content = file.content;
-        if (content is List<int>) {
-          await File(outPath).writeAsBytes(content);
-          return outPath;
-        }
+        await File(outPath).writeAsBytes(file.content);
+        return outPath;
       }
     }
 

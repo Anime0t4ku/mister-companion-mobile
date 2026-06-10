@@ -503,10 +503,7 @@ class WallpapersService {
         for (final file in archive.files) {
           if (!file.isFile) continue;
           if (!file.name.toLowerCase().endsWith('.json')) continue;
-          final content = file.content;
-          if (content is List<int>) {
-            return json.decode(utf8.decode(content));
-          }
+          return json.decode(utf8.decode(file.content));
         }
         return null;
       }

@@ -30,7 +30,6 @@ class _ExtrasScreenState extends State<ExtrasScreen> {
   bool _isRefreshing = false;
   bool _isActionBusy = false;
   bool _isReconnectingAfterReboot = false;
-  int _reconnectAttempt = 0;
 
   ExtraStatusResult? _threeSStatus;
   DesktopExtraStatusResult? _sonicManiaStatus;
@@ -757,7 +756,6 @@ class _ExtrasScreenState extends State<ExtrasScreen> {
 
     setState(() {
       _isReconnectingAfterReboot = true;
-      _reconnectAttempt = 0;
     });
 
     final result = await _connectionService.reboot();
@@ -795,7 +793,6 @@ class _ExtrasScreenState extends State<ExtrasScreen> {
       if (!mounted) return;
 
       setState(() {
-        _reconnectAttempt = attempt;
       });
 
       final portOpen = await _connectionService.isPortOpen(

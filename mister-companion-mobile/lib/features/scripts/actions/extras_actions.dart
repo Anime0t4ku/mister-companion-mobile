@@ -221,13 +221,6 @@ class ExtrasActions {
     return result.success && result.message.contains('EXISTS');
   }
 
-  Future<bool> _globExists(String pattern) async {
-    final result = await connectionService.runCommand(
-      'for f in $pattern; do [ -e "\$f" ] && echo EXISTS && exit 0; done; echo MISSING',
-    );
-    return result.success && result.message.contains('EXISTS');
-  }
-
   Future<void> _ensureRemoteDir(String remoteDir) async {
     await _runOrThrow(
       'mkdir -p ${_quote(remoteDir)}',
@@ -252,18 +245,6 @@ class ExtrasActions {
     final command =
         "cat <<'__MISTER_COMPANION_EOF__' > ${_quote(path)}\n$text\n__MISTER_COMPANION_EOF__";
     await _runOrThrow(command, 'Failed to write $path');
-  }
-
-  Future<void> _removeGlob(String pattern) async {
-    await connectionService.runCommand(
-      'for f in $pattern; do [ -e "\$f" ] && rm -f "\$f"; done',
-    );
-  }
-
-  Future<void> _removeIfEmptyDir(String path) async {
-    await connectionService.runCommand(
-      'if [ -d ${_quote(path)} ] && [ -z "\$(ls -A ${_quote(path)} 2>/dev/null)" ]; then rmdir ${_quote(path)}; fi',
-    );
   }
 
   Future<bool> _is3sxInstalled() async {
@@ -385,54 +366,6 @@ String _normalizeIniTextForAppend(String text) {
     }
 
     await _writeRemoteText(remoteIniPath, updated);
-    return true;
-  }
-
-  Future<bool> _ensureStartupLine(String startupPath, String line) async {
-    final current = await _readRemoteText(startupPath);
-    final normalized = current.replaceAll('\r\n', '\n');
-
-    final existingLines = normalized
-        .split('\n')
-        .map((e) => e.trimRight())
-        .where((e) => e.trim().isNotEmpty)
-        .toList();
-
-    if (existingLines.contains(line)) {
-      return false;
-    }
-
-    var updated = normalized.replaceAll(RegExp(r'\n+$'), '');
-    if (updated.isNotEmpty) {
-      updated += '\n';
-    }
-    updated += '$line\n';
-
-    await _writeRemoteText(startupPath, updated);
-    return true;
-  }
-
-  Future<bool> _removeStartupLine(String startupPath, String line) async {
-    final current = await _readRemoteText(startupPath);
-    if (current.isEmpty) {
-      return false;
-    }
-
-    final normalized = current.replaceAll('\r\n', '\n');
-    final originalLines = normalized.split('\n');
-    final keptLines =
-        originalLines.where((entry) => entry.trim() != line).toList();
-
-    if (keptLines.length == originalLines.length) {
-      return false;
-    }
-
-    var updated = keptLines.join('\n').replaceAll(RegExp(r'\n+$'), '');
-    if (updated.isNotEmpty) {
-      updated += '\n';
-    }
-
-    await _writeRemoteText(startupPath, updated);
     return true;
   }
 
@@ -1089,9 +1022,7 @@ hardcore=0
   }
 
   List<int> _fileBytes(ArchiveFile file) {
-    final content = file.content;
-    if (content is List<int>) return content;
-    return utf8.encode(content.toString());
+    return file.content;
   }
 
   String _normalizeForAppend(String text) {

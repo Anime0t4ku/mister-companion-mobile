@@ -343,6 +343,13 @@ class _RemoteScreenState extends State<RemoteScreen> {
     );
   }
 
+  Future<void> _sendKeyboardKey(String key, String action) {
+    return _safeRemoteAction(
+      'Keyboard $key $action',
+      (client) => client.sendKeyboardKey(key, action).then((_) {}),
+    );
+  }
+
   Future<void> _openFullscreenController() async {
     await Navigator.of(context).push(
       MaterialPageRoute(
@@ -352,6 +359,20 @@ class _RemoteScreenState extends State<RemoteScreen> {
           onDpad: _sendDpad,
           onButton: _sendButton,
           onOsd: _sendOsd,
+        ),
+      ),
+    );
+
+    await _releaseAllInputs();
+  }
+
+  Future<void> _openFullscreenKeyboard() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute(
+        fullscreenDialog: true,
+        builder: (_) => _RemoteFullscreenKeyboardScreen(
+          remoteReady: _remoteReady,
+          onKey: _sendKeyboardKey,
         ),
       ),
     );
@@ -494,292 +515,49 @@ class _RemoteScreenState extends State<RemoteScreen> {
     );
   }
 
-  Widget _remoteButton({
-    required String label,
-    required Future<void> Function() onDown,
-    required Future<void> Function() onUp,
-    double width = 76,
-    double height = 56,
-    double fontSize = 14,
-  }) {
-    final enabled = _remoteReady;
+  Widget _buildRemoteActionsPanel(BuildContext context) {
+    final theme = Theme.of(context);
 
-    return Listener(
-      onPointerDown: enabled ? (_) => unawaited(onDown()) : null,
-      onPointerUp: enabled ? (_) => unawaited(onUp()) : null,
-      onPointerCancel: enabled ? (_) => unawaited(onUp()) : null,
-      child: SizedBox(
-        width: width,
-        height: height,
-        child: FilledButton(
-          onPressed: enabled ? () {} : null,
-          child: Text(label, textAlign: TextAlign.center, style: TextStyle(fontSize: fontSize)),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildDpad({
-    double buttonWidth = 76,
-    double buttonHeight = 56,
-    double sideGap = 84,
-    double gap = 8,
-    double fontSize = 14,
-  }) {
-    return SizedBox(
-      width: (buttonWidth * 2) + sideGap,
-      child: Column(
-        children: [
-          _remoteButton(
-            label: '↑',
-            onDown: () => _sendDpad('up', 'down'),
-            onUp: () => _sendDpad('up', 'up'),
-            width: buttonWidth,
-            height: buttonHeight,
-            fontSize: fontSize,
-          ),
-          SizedBox(height: gap),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              _remoteButton(
-                label: '←',
-                onDown: () => _sendDpad('left', 'down'),
-                onUp: () => _sendDpad('left', 'up'),
-                width: buttonWidth,
-                height: buttonHeight,
-                fontSize: fontSize,
-              ),
-              SizedBox(width: sideGap),
-              _remoteButton(
-                label: '→',
-                onDown: () => _sendDpad('right', 'down'),
-                onUp: () => _sendDpad('right', 'up'),
-                width: buttonWidth,
-                height: buttonHeight,
-                fontSize: fontSize,
-              ),
-            ],
-          ),
-          SizedBox(height: gap),
-          _remoteButton(
-            label: '↓',
-            onDown: () => _sendDpad('down', 'down'),
-            onUp: () => _sendDpad('down', 'up'),
-            width: buttonWidth,
-            height: buttonHeight,
-            fontSize: fontSize,
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildSystemButtons({
-    double buttonWidth = 96,
-    double buttonHeight = 50,
-    double gap = 12,
-    double fontSize = 14,
-  }) {
-    return Column(
-      children: [
-        _remoteButton(
-          label: 'OSD',
-          onDown: () => _sendOsd('down'),
-          onUp: () => _sendOsd('up'),
-          width: buttonWidth,
-          height: buttonHeight,
-          fontSize: fontSize,
-        ),
-        SizedBox(height: gap),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            _remoteButton(
-              label: 'Select',
-              onDown: () => _sendButton('select', 'down'),
-              onUp: () => _sendButton('select', 'up'),
-              width: buttonWidth,
-              height: buttonHeight,
-              fontSize: fontSize,
-            ),
-            SizedBox(width: gap),
-            _remoteButton(
-              label: 'Start',
-              onDown: () => _sendButton('start', 'down'),
-              onUp: () => _sendButton('start', 'up'),
-              width: buttonWidth,
-              height: buttonHeight,
-              fontSize: fontSize,
-            ),
-          ],
-        ),
-      ],
-    );
-  }
-
-  Widget _buildFaceButtons({
-    double buttonWidth = 76,
-    double buttonHeight = 56,
-    double sideGap = 84,
-    double gap = 8,
-    double fontSize = 14,
-  }) {
-    return SizedBox(
-      width: (buttonWidth * 2) + sideGap,
-      child: Column(
-        children: [
-          _remoteButton(
-            label: 'Y',
-            onDown: () => _sendButton('x', 'down'),
-            onUp: () => _sendButton('x', 'up'),
-            width: buttonWidth,
-            height: buttonHeight,
-            fontSize: fontSize,
-          ),
-          SizedBox(height: gap),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              _remoteButton(
-                label: 'X',
-                onDown: () => _sendButton('y', 'down'),
-                onUp: () => _sendButton('y', 'up'),
-                width: buttonWidth,
-                height: buttonHeight,
-                fontSize: fontSize,
-              ),
-              SizedBox(width: sideGap),
-              _remoteButton(
-                label: 'A',
-                onDown: () => _sendButton('b', 'down'),
-                onUp: () => _sendButton('b', 'up'),
-                width: buttonWidth,
-                height: buttonHeight,
-                fontSize: fontSize,
-              ),
-            ],
-          ),
-          SizedBox(height: gap),
-          _remoteButton(
-            label: 'B',
-            onDown: () => _sendButton('a', 'down'),
-            onUp: () => _sendButton('a', 'up'),
-            width: buttonWidth,
-            height: buttonHeight,
-            fontSize: fontSize,
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildControllerPanel(BuildContext context) {
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.center,
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            Text('Remote Controls', style: theme.textTheme.titleMedium),
+            const SizedBox(height: 12),
             Row(
               children: [
                 Expanded(
-                  child: Text(
-                    'Controller',
-                    style: Theme.of(context).textTheme.titleMedium,
+                  child: SizedBox(
+                    height: 72,
+                    child: FilledButton.icon(
+                      onPressed: _remoteReady ? _openFullscreenController : null,
+                      icon: const Icon(Icons.sports_esports, size: 28),
+                      label: const Text('Controller'),
+                    ),
                   ),
                 ),
-                OutlinedButton.icon(
-                  onPressed: _remoteReady ? _openFullscreenController : null,
-                  icon: const Icon(Icons.fullscreen),
-                  label: const Text('Fullscreen'),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: SizedBox(
+                    height: 72,
+                    child: FilledButton.icon(
+                      onPressed: _remoteReady ? _openFullscreenKeyboard : null,
+                      icon: const Icon(Icons.keyboard, size: 28),
+                      label: const Text('Keyboard'),
+                    ),
+                  ),
                 ),
               ],
-            ),
-            const SizedBox(height: 16),
-            LayoutBuilder(
-              builder: (context, constraints) {
-                final width = constraints.maxWidth;
-                final wide = width >= 760;
-                final medium = width >= 560;
-                final compact = width < 340;
-
-                final buttonWidth = compact ? 64.0 : 76.0;
-                final buttonHeight = compact ? 50.0 : 56.0;
-                final sideGap = compact ? 52.0 : 84.0;
-                final gap = compact ? 6.0 : 8.0;
-                final fontSize = compact ? 12.0 : 14.0;
-                final systemWidth = compact ? 86.0 : 96.0;
-                final systemHeight = compact ? 46.0 : 50.0;
-
-                final dpad = _buildDpad(
-                  buttonWidth: buttonWidth,
-                  buttonHeight: buttonHeight,
-                  sideGap: sideGap,
-                  gap: gap,
-                  fontSize: fontSize,
-                );
-                final faceButtons = _buildFaceButtons(
-                  buttonWidth: buttonWidth,
-                  buttonHeight: buttonHeight,
-                  sideGap: sideGap,
-                  gap: gap,
-                  fontSize: fontSize,
-                );
-                final systemButtons = _buildSystemButtons(
-                  buttonWidth: systemWidth,
-                  buttonHeight: systemHeight,
-                  gap: gap + 4,
-                  fontSize: fontSize,
-                );
-
-                if (wide) {
-                  return Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    crossAxisAlignment: CrossAxisAlignment.center,
-                    children: [
-                      dpad,
-                      const SizedBox(width: 28),
-                      systemButtons,
-                      const SizedBox(width: 28),
-                      faceButtons,
-                    ],
-                  );
-                }
-
-                if (medium) {
-                  return Column(
-                    children: [
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                        children: [
-                          dpad,
-                          faceButtons,
-                        ],
-                      ),
-                      const SizedBox(height: 18),
-                      systemButtons,
-                    ],
-                  );
-                }
-
-                return Column(
-                  children: [
-                    dpad,
-                    const SizedBox(height: 18),
-                    systemButtons,
-                    const SizedBox(height: 18),
-                    faceButtons,
-                  ],
-                );
-              },
             ),
             const SizedBox(height: 12),
             Text(
               _remoteReady
-                  ? 'Remote input is ready.'
+                  ? 'Choose a fullscreen remote control.'
                   : 'Install and start the daemon to enable controls.',
               textAlign: TextAlign.center,
+              style: theme.textTheme.bodyMedium,
             ),
           ],
         ),
@@ -816,7 +594,7 @@ class _RemoteScreenState extends State<RemoteScreen> {
             const SizedBox(height: 12),
             _buildStatusPanel(context),
             _buildDaemonPanel(context),
-            _buildControllerPanel(context),
+            _buildRemoteActionsPanel(context),
           ],
         ),
       ),
@@ -1046,6 +824,425 @@ class _RemoteFullscreenControllerScreenState
                   ),
                 ),
               ],
+            );
+          },
+        ),
+      ),
+    );
+  }
+}
+
+class _KeyboardKeySpec {
+  const _KeyboardKeySpec(
+    this.label,
+    this.key, {
+    this.flex = 10,
+    this.modifier = false,
+  });
+
+  final String label;
+  final String key;
+  final int flex;
+  final bool modifier;
+}
+
+class _RemoteFullscreenKeyboardScreen extends StatefulWidget {
+  const _RemoteFullscreenKeyboardScreen({
+    required this.remoteReady,
+    required this.onKey,
+  });
+
+  final bool remoteReady;
+  final Future<void> Function(String key, String action) onKey;
+
+  @override
+  State<_RemoteFullscreenKeyboardScreen> createState() =>
+      _RemoteFullscreenKeyboardScreenState();
+}
+
+class _RemoteFullscreenKeyboardScreenState
+    extends State<_RemoteFullscreenKeyboardScreen> {
+  final Set<String> _activeModifiers = <String>{};
+
+  static const List<List<_KeyboardKeySpec>> _rows = [
+    [
+      _KeyboardKeySpec('Esc', 'KEY_ESC', flex: 12),
+      _KeyboardKeySpec('F1', 'KEY_F1'),
+      _KeyboardKeySpec('F2', 'KEY_F2'),
+      _KeyboardKeySpec('F3', 'KEY_F3'),
+      _KeyboardKeySpec('F4', 'KEY_F4'),
+      _KeyboardKeySpec('F5', 'KEY_F5'),
+      _KeyboardKeySpec('F6', 'KEY_F6'),
+      _KeyboardKeySpec('F7', 'KEY_F7'),
+      _KeyboardKeySpec('F8', 'KEY_F8'),
+      _KeyboardKeySpec('F9', 'KEY_F9'),
+      _KeyboardKeySpec('F10', 'KEY_F10'),
+      _KeyboardKeySpec('F11', 'KEY_F11'),
+      _KeyboardKeySpec('F12', 'KEY_F12'),
+    ],
+    [
+      _KeyboardKeySpec('Insert', 'KEY_INSERT', flex: 14),
+      _KeyboardKeySpec('Home', 'KEY_HOME', flex: 14),
+      _KeyboardKeySpec('PgUp', 'KEY_PAGEUP', flex: 14),
+      _KeyboardKeySpec('Delete', 'KEY_DELETE', flex: 14),
+      _KeyboardKeySpec('End', 'KEY_END', flex: 14),
+      _KeyboardKeySpec('PgDn', 'KEY_PAGEDOWN', flex: 14),
+    ],
+    [
+      _KeyboardKeySpec('`', 'KEY_GRAVE'),
+      _KeyboardKeySpec('1', 'KEY_1'),
+      _KeyboardKeySpec('2', 'KEY_2'),
+      _KeyboardKeySpec('3', 'KEY_3'),
+      _KeyboardKeySpec('4', 'KEY_4'),
+      _KeyboardKeySpec('5', 'KEY_5'),
+      _KeyboardKeySpec('6', 'KEY_6'),
+      _KeyboardKeySpec('7', 'KEY_7'),
+      _KeyboardKeySpec('8', 'KEY_8'),
+      _KeyboardKeySpec('9', 'KEY_9'),
+      _KeyboardKeySpec('0', 'KEY_0'),
+      _KeyboardKeySpec('-', 'KEY_MINUS'),
+      _KeyboardKeySpec('=', 'KEY_EQUAL'),
+      _KeyboardKeySpec('Backspace', 'KEY_BACKSPACE', flex: 20),
+    ],
+    [
+      _KeyboardKeySpec('Tab', 'KEY_TAB', flex: 15),
+      _KeyboardKeySpec('Q', 'KEY_Q'),
+      _KeyboardKeySpec('W', 'KEY_W'),
+      _KeyboardKeySpec('E', 'KEY_E'),
+      _KeyboardKeySpec('R', 'KEY_R'),
+      _KeyboardKeySpec('T', 'KEY_T'),
+      _KeyboardKeySpec('Y', 'KEY_Y'),
+      _KeyboardKeySpec('U', 'KEY_U'),
+      _KeyboardKeySpec('I', 'KEY_I'),
+      _KeyboardKeySpec('O', 'KEY_O'),
+      _KeyboardKeySpec('P', 'KEY_P'),
+      _KeyboardKeySpec('[', 'KEY_LEFTBRACE'),
+      _KeyboardKeySpec(']', 'KEY_RIGHTBRACE'),
+      _KeyboardKeySpec('\\', 'KEY_BACKSLASH', flex: 15),
+    ],
+    [
+      _KeyboardKeySpec('Caps', 'KEY_CAPSLOCK', flex: 18, modifier: true),
+      _KeyboardKeySpec('A', 'KEY_A'),
+      _KeyboardKeySpec('S', 'KEY_S'),
+      _KeyboardKeySpec('D', 'KEY_D'),
+      _KeyboardKeySpec('F', 'KEY_F'),
+      _KeyboardKeySpec('G', 'KEY_G'),
+      _KeyboardKeySpec('H', 'KEY_H'),
+      _KeyboardKeySpec('J', 'KEY_J'),
+      _KeyboardKeySpec('K', 'KEY_K'),
+      _KeyboardKeySpec('L', 'KEY_L'),
+      _KeyboardKeySpec(';', 'KEY_SEMICOLON'),
+      _KeyboardKeySpec("'", 'KEY_APOSTROPHE'),
+      _KeyboardKeySpec('Enter', 'KEY_ENTER', flex: 22),
+    ],
+    [
+      _KeyboardKeySpec('Shift', 'KEY_LEFTSHIFT', flex: 23, modifier: true),
+      _KeyboardKeySpec('Z', 'KEY_Z'),
+      _KeyboardKeySpec('X', 'KEY_X'),
+      _KeyboardKeySpec('C', 'KEY_C'),
+      _KeyboardKeySpec('V', 'KEY_V'),
+      _KeyboardKeySpec('B', 'KEY_B'),
+      _KeyboardKeySpec('N', 'KEY_N'),
+      _KeyboardKeySpec('M', 'KEY_M'),
+      _KeyboardKeySpec(',', 'KEY_COMMA'),
+      _KeyboardKeySpec('.', 'KEY_DOT'),
+      _KeyboardKeySpec('/', 'KEY_SLASH'),
+      _KeyboardKeySpec('Shift', 'KEY_RIGHTSHIFT', flex: 23, modifier: true),
+    ],
+    [
+      _KeyboardKeySpec('Ctrl', 'KEY_LEFTCTRL', flex: 15, modifier: true),
+      _KeyboardKeySpec('Alt', 'KEY_LEFTALT', flex: 15, modifier: true),
+      _KeyboardKeySpec('Space', 'KEY_SPACE', flex: 60),
+      _KeyboardKeySpec('AltGr', 'KEY_RIGHTALT', flex: 15, modifier: true),
+      _KeyboardKeySpec('Ctrl', 'KEY_RIGHTCTRL', flex: 15, modifier: true),
+    ],
+  ];
+
+  @override
+  void initState() {
+    super.initState();
+    SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+    SystemChrome.setPreferredOrientations(const [
+      DeviceOrientation.landscapeLeft,
+      DeviceOrientation.landscapeRight,
+    ]);
+  }
+
+  @override
+  void dispose() {
+    SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+    SystemChrome.setPreferredOrientations(DeviceOrientation.values);
+    super.dispose();
+  }
+
+
+  bool get _shiftActive =>
+      _activeModifiers.contains('KEY_LEFTSHIFT') ||
+      _activeModifiers.contains('KEY_RIGHTSHIFT');
+
+  bool get _capsLockActive =>
+      _activeModifiers.contains('KEY_CAPSLOCK');
+
+  String _displayLabel(_KeyboardKeySpec key) {
+    if (key.label.length == 1 && RegExp(r'[A-Z]').hasMatch(key.label)) {
+      final uppercase = _shiftActive != _capsLockActive;
+      return uppercase ? key.label : key.label.toLowerCase();
+    }
+
+    if (!_shiftActive) return key.label;
+
+    const shiftedLabels = <String, String>{
+      '`': '~',
+      '1': '!',
+      '2': '@',
+      '3': '#',
+      '4': r'$',
+      '5': '%',
+      '6': '^',
+      '7': '&',
+      '8': '*',
+      '9': '(',
+      '0': ')',
+      '-': '_',
+      '=': '+',
+      '[': '{',
+      ']': '}',
+      '\\': '|',
+      ';': ':',
+      "'": '"',
+      ',': '<',
+      '.': '>',
+      '/': '?',
+    };
+
+    return shiftedLabels[key.label] ?? key.label;
+  }
+
+  Future<void> _toggleModifier(_KeyboardKeySpec key) async {
+    final active = _activeModifiers.contains(key.key);
+
+    if (key.key == 'KEY_CAPSLOCK') {
+      await widget.onKey(key.key, 'down');
+      await widget.onKey(key.key, 'up');
+    } else {
+      await widget.onKey(key.key, active ? 'up' : 'down');
+    }
+
+    if (!mounted) return;
+
+    setState(() {
+      if (active) {
+        _activeModifiers.remove(key.key);
+      } else {
+        _activeModifiers.add(key.key);
+      }
+    });
+  }
+
+  Widget _buildKey(_KeyboardKeySpec key, double fontSize) {
+    final active = _activeModifiers.contains(key.key);
+    final enabled = widget.remoteReady;
+
+    final button = FilledButton(
+      onPressed: enabled
+          ? key.modifier
+              ? () => unawaited(_toggleModifier(key))
+              : () {}
+          : null,
+      style: FilledButton.styleFrom(
+        padding: const EdgeInsets.symmetric(horizontal: 2),
+        backgroundColor: active
+            ? Theme.of(context).colorScheme.tertiary
+            : null,
+      ),
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Text(
+          _displayLabel(key),
+          style: TextStyle(fontSize: fontSize),
+        ),
+      ),
+    );
+
+    if (key.modifier) return button;
+
+    return Listener(
+      onPointerDown: enabled
+          ? (_) => unawaited(widget.onKey(key.key, 'down'))
+          : null,
+      onPointerUp: enabled
+          ? (_) => unawaited(widget.onKey(key.key, 'up'))
+          : null,
+      onPointerCancel: enabled
+          ? (_) => unawaited(widget.onKey(key.key, 'up'))
+          : null,
+      child: button,
+    );
+  }
+
+  Widget _buildRow(
+    List<_KeyboardKeySpec> row,
+    double height,
+    double spacing,
+    double fontSize,
+  ) {
+    return SizedBox(
+      height: height,
+      child: Row(
+        children: [
+          for (var index = 0; index < row.length; index++) ...[
+            Expanded(
+              flex: row[index].flex,
+              child: _buildKey(row[index], fontSize),
+            ),
+            if (index != row.length - 1) SizedBox(width: spacing),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildArrowCluster(
+    double keyHeight,
+    double spacing,
+    double fontSize,
+  ) {
+    final up = _KeyboardKeySpec('↑', 'KEY_UP');
+    final left = _KeyboardKeySpec('←', 'KEY_LEFT');
+    final down = _KeyboardKeySpec('↓', 'KEY_DOWN');
+    final right = _KeyboardKeySpec('→', 'KEY_RIGHT');
+
+    return Column(
+      children: [
+        SizedBox(
+          height: keyHeight,
+          child: Row(
+            children: [
+              const Expanded(child: SizedBox()),
+              SizedBox(width: spacing),
+              Expanded(child: _buildKey(up, fontSize)),
+              SizedBox(width: spacing),
+              const Expanded(child: SizedBox()),
+            ],
+          ),
+        ),
+        SizedBox(height: spacing),
+        SizedBox(
+          height: keyHeight,
+          child: Row(
+            children: [
+              Expanded(child: _buildKey(left, fontSize)),
+              SizedBox(width: spacing),
+              Expanded(child: _buildKey(down, fontSize)),
+              SizedBox(width: spacing),
+              Expanded(child: _buildKey(right, fontSize)),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: SafeArea(
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final compact = constraints.maxHeight < 390;
+            final rowSpacing = compact ? 4.0 : 6.0;
+            final keySpacing = compact ? 3.0 : 5.0;
+            final topBarHeight = compact ? 38.0 : 44.0;
+            final keyboardHeight = constraints.maxHeight - topBarHeight - 24;
+            final keyHeight =
+                (keyboardHeight - (rowSpacing * (_rows.length - 1))) /
+                _rows.length;
+            final fontSize = compact ? 11.0 : 13.0;
+
+            return Padding(
+              padding: const EdgeInsets.all(8),
+              child: Column(
+                children: [
+                  SizedBox(
+                    height: topBarHeight,
+                    child: Row(
+                      children: [
+                        FilledButton.icon(
+                          onPressed: () => Navigator.of(context).pop(),
+                          icon: const Icon(Icons.fullscreen_exit),
+                          label: const Text('Exit'),
+                        ),
+                        const SizedBox(width: 12),
+                        const Expanded(
+                          child: Text(
+                            'Virtual Keyboard',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              fontSize: 18,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        SizedBox(
+                          width: 92,
+                          child: Text(
+                            _activeModifiers.isEmpty
+                                ? ''
+                                : 'Modifiers: ${_activeModifiers.length}',
+                            textAlign: TextAlign.end,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  for (var index = 0; index < _rows.length - 2; index++) ...[
+                    _buildRow(
+                      _rows[index],
+                      keyHeight,
+                      keySpacing,
+                      fontSize,
+                    ),
+                    SizedBox(height: rowSpacing),
+                  ],
+                  SizedBox(
+                    height: (keyHeight * 2) + rowSpacing,
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            children: [
+                              _buildRow(
+                                _rows[_rows.length - 2],
+                                keyHeight,
+                                keySpacing,
+                                fontSize,
+                              ),
+                              SizedBox(height: rowSpacing),
+                              _buildRow(
+                                _rows[_rows.length - 1],
+                                keyHeight,
+                                keySpacing,
+                                fontSize,
+                              ),
+                            ],
+                          ),
+                        ),
+                        SizedBox(width: keySpacing),
+                        SizedBox(
+                          width: constraints.maxWidth * 0.18,
+                          child: _buildArrowCluster(
+                            keyHeight,
+                            rowSpacing,
+                            fontSize,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
             );
           },
         ),

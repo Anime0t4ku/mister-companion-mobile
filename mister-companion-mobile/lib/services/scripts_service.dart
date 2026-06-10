@@ -204,11 +204,8 @@ db_url = https://raw.githubusercontent.com/theypsilon/Update_All_MiSTer/db/updat
         );
         final outPath = '${tempDir.path}${Platform.pathSeparator}zaparoo.sh';
         final outFile = File(outPath);
-        final content = file.content;
-        if (content is List<int>) {
-          await outFile.writeAsBytes(content);
-          return outPath;
-        }
+        await outFile.writeAsBytes(file.content);
+        return outPath;
       }
     }
 
