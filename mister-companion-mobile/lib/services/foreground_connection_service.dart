@@ -241,6 +241,26 @@ class ForegroundConnectionService {
     });
   }
 
+  Future<void> showTaskStatus(String status) async {
+    if (!Platform.isAndroid) return;
+    if (!await FlutterForegroundTask.isRunningService) return;
+
+    await FlutterForegroundTask.updateService(
+      notificationTitle: 'MiSTer Companion',
+      notificationText: status,
+    );
+  }
+
+  Future<void> restoreConnectedStatus({required String name}) async {
+    if (!Platform.isAndroid) return;
+    if (!await FlutterForegroundTask.isRunningService) return;
+
+    await FlutterForegroundTask.updateService(
+      notificationTitle: 'MiSTer Companion',
+      notificationText: 'Connected to $name',
+    );
+  }
+
   Future<void> stop() async {
     if (!Platform.isAndroid) return;
     if (!await FlutterForegroundTask.isRunningService) return;

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../services/connection_service.dart';
+import '../services/foreground_connection_service.dart';
 
 typedef ScriptTaskRunner = Future<StreamedCommandResult> Function(
   void Function(String line) onLogLine,
@@ -167,6 +168,10 @@ class _ScriptTaskLogScreenState extends State<ScriptTaskLogScreen> {
   }
 
   Future<void> _runTask() async {
+    await ForegroundConnectionService.instance.showTaskStatus(
+      widget.runningLabel,
+    );
+
     try {
       _appendLine(widget.runningLabel);
 
@@ -245,6 +250,15 @@ class _ScriptTaskLogScreenState extends State<ScriptTaskLogScreen> {
         _appendLine(widget.completedLabel);
       } else if (errorText.trim().isNotEmpty) {
         _appendLine(errorText);
+      }
+    } finally {
+      final connectedName = _connectionService.connectedName;
+      if (_connectionService.isConnected && connectedName != null) {
+        await ForegroundConnectionService.instance.restoreConnectedStatus(
+          name: connectedName,
+        );
+      } else {
+        await ForegroundConnectionService.instance.stop();
       }
     }
   }

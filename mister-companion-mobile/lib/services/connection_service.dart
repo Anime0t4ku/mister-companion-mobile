@@ -122,7 +122,7 @@ class ConnectionService {
     _notifyStateChanged();
   }
 
-  void _markDisconnected() {
+  void _markDisconnected({bool stopForegroundService = true}) {
     _connected = false;
     _client = null;
     _connectedHost = null;
@@ -130,6 +130,10 @@ class ConnectionService {
     _monitorFailureCount = 0;
     _activeOperations = 0;
     _notifyStateChanged();
+
+    if (stopForegroundService) {
+      unawaited(ForegroundConnectionService.instance.stop());
+    }
   }
 
   Future<void> _cleanupClient(SSHClient? client) async {
@@ -443,7 +447,7 @@ class ConnectionService {
 
   Future<void> disconnect({bool stopForegroundService = true}) async {
     final client = _client;
-    _markDisconnected();
+    _markDisconnected(stopForegroundService: false);
     await _cleanupClient(client);
 
     if (stopForegroundService) {
