@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../services/app_settings_service.dart';
 import '../services/connection_service.dart';
@@ -47,6 +48,14 @@ class _AppSettingsScreenState extends State<AppSettingsScreen> {
       _keepConnectionActive = enabled;
       _loading = false;
     });
+  }
+
+
+  Future<void> _openFeedbackPage() async {
+    final uri = Uri.parse(
+      'https://github.com/Anime0t4ku/mister-companion/issues/new/choose',
+    );
+    await launchUrl(uri, mode: LaunchMode.externalApplication);
   }
 
   Future<void> _setKeepConnectionActive(bool enabled) async {
@@ -126,6 +135,19 @@ class _AppSettingsScreenState extends State<AppSettingsScreen> {
               backgroundColor:
                   isConnected ? Colors.green : theme.colorScheme.primary,
             ),
+          ),
+        ),
+
+        const SizedBox(height: 16),
+        Card(
+          child: ListTile(
+            leading: const Icon(Icons.bug_report),
+            title: const Text('Report Bug / Request Feature'),
+            subtitle: const Text(
+              'Open the GitHub issue form to report bugs, request features, or ask questions.',
+            ),
+            trailing: const Icon(Icons.open_in_new),
+            onTap: _openFeedbackPage,
           ),
         ),
         const SizedBox(height: 16),

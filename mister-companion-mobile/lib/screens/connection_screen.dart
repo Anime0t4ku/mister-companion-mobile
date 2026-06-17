@@ -1,8 +1,5 @@
 import 'dart:async';
-import 'dart:convert';
-import 'dart:io';
 
-import 'package:dartssh2/dartssh2.dart';
 import 'package:flutter/material.dart';
 
 import '../main.dart';
@@ -12,6 +9,7 @@ import '../services/config_repository.dart';
 import '../services/connection_service.dart';
 import '../widgets/device_card.dart';
 import 'edit_device_screen.dart';
+import 'network_scan_screen.dart';
 import 'save_device_name_screen.dart';
 
 class ConnectionScreen extends StatefulWidget {
@@ -30,12 +28,10 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
   StreamSubscription<void>? _connectionStateSubscription;
 
   List<MiSTerDevice> _devices = [];
-  List<ScanResult> _scanResults = [];
 
   String? _lastConnected;
   bool _isLoading = true;
   bool _isConnecting = false;
-  bool _isScanning = false;
 
   final TextEditingController _manualIpController = TextEditingController();
   final TextEditingController _manualUsernameController =
@@ -94,7 +90,7 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
     await _repository.saveConfig(config);
   }
 
-  bool get _isBusy => _isConnecting || _isScanning;
+  bool get _isBusy => _isConnecting;
 
   bool get _isConnected => _connectionService.isConnected;
   String? get _connectedName => _connectionService.connectedName;
@@ -119,14 +115,6 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
     }
 
     return _connectedHost == ip;
-  }
-
-  bool _isScanResultCurrentlyConnected(ScanResult scanResult) {
-    if (!_isConnected) {
-      return false;
-    }
-
-    return _connectedHost == scanResult.ip;
   }
 
   bool _deviceNameExists(String name, {String? ignoreName}) {
@@ -438,204 +426,18 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
     _showMessage('Disconnected from ${previousName ?? 'device'}.');
   }
 
-  Future<List<String>> _getLocalSubnets() async {
-    final interfaces = await NetworkInterface.list(
-      includeLoopback: false,
-      type: InternetAddressType.IPv4,
-    );
-
-    final subnets = <String>{};
-
-    for (final interface in interfaces) {
-      final name = interface.name.toLowerCase();
-
-      if (name.contains('vpn') ||
-          name.contains('docker') ||
-          name.contains('virtual') ||
-          name.contains('vmware') ||
-          name.contains('loopback') ||
-          name.contains('hamachi') ||
-          name.contains('tailscale')) {
-        continue;
-      }
-
-      for (final addr in interface.addresses) {
-        final ip = addr.address;
-
-        if (ip.startsWith('127.')) {
-          continue;
-        }
-
-        final parts = ip.split('.');
-        if (parts.length != 4) {
-          continue;
-        }
-
-        subnets.add('${parts[0]}.${parts[1]}.${parts[2]}');
-      }
-    }
-
-    return subnets.toList();
-  }
-
-  Future<bool> _isPort22Open(String ip) async {
-    Socket? socket;
-
-    try {
-      socket = await Socket.connect(
-        ip,
-        22,
-        timeout: const Duration(milliseconds: 450),
-      );
-      return true;
-    } catch (_) {
-      return false;
-    } finally {
-      try {
-        await socket?.close();
-      } catch (_) {}
-    }
-  }
-
-  Future<bool> _verifyMiSTer(String ip) async {
-    SSHClient? client;
-
-    try {
-      final socket = await SSHSocket.connect(
-        ip,
-        22,
-      ).timeout(const Duration(milliseconds: 700));
-
-      client = SSHClient(
-        socket,
-        username: 'root',
-        onPasswordRequest: () => '1',
-      );
-
-      final result =
-          await client.run('test -d /media/fat && echo OK').timeout(
-                const Duration(milliseconds: 1200),
-              );
-
-      final output = utf8.decode(result).trim();
-      return output == 'OK';
-    } catch (_) {
-      return false;
-    } finally {
-      try {
-        client?.close();
-        await client?.done;
-      } catch (_) {}
-    }
-  }
-
-  Future<void> _scanSingleIp(
-    String ip,
-    Set<String> foundIps,
-    List<ScanResult> results,
-  ) async {
-    if (!mounted) {
-      return;
-    }
-
-    final portOpen = await _isPort22Open(ip);
-    if (!portOpen) {
-      return;
-    }
-
-    final isMiSTer = await _verifyMiSTer(ip);
-    if (!isMiSTer) {
-      return;
-    }
-
-    if (foundIps.contains(ip)) {
-      return;
-    }
-
-    foundIps.add(ip);
-
-    if (!mounted) {
-      return;
-    }
-
-    setState(() {
-      results.add(
-        ScanResult(
-          ip: ip,
-          name: 'MiSTer $ip',
-        ),
-      );
-      _scanResults = List<ScanResult>.from(results);
-    });
-  }
-
-  Future<void> _scanNetwork() async {
+  Future<void> _openNetworkScanner() async {
     if (_isBusy) return;
 
-    setState(() {
-      _isScanning = true;
-      _scanResults = [];
-    });
-
-    try {
-      final subnets = await _getLocalSubnets();
-
-      if (subnets.isEmpty) {
-        if (!mounted) return;
-
-        setState(() {
-          _isScanning = false;
-        });
-
-        _showMessage('No valid local network detected.');
-        return;
-      }
-
-      final foundIps = <String>{};
-      final results = <ScanResult>[];
-
-      for (final subnet in subnets) {
-        final futures = <Future<void>>[];
-
-        for (int i = 1; i <= 254; i++) {
-          final ip = '$subnet.$i';
-          futures.add(_scanSingleIp(ip, foundIps, results));
-
-          if (futures.length >= 64) {
-            await Future.wait(futures);
-            futures.clear();
-          }
-        }
-
-        if (futures.isNotEmpty) {
-          await Future.wait(futures);
-        }
-      }
-
-      if (!mounted) {
-        return;
-      }
-
-      setState(() {
-        _isScanning = false;
-      });
-
-      if (_scanResults.isEmpty) {
-        _showMessage('Scan complete, no MiSTer found.');
-      } else {
-        _showMessage('Scan complete, found ${_scanResults.length} device(s).');
-      }
-    } catch (e) {
-      if (!mounted) {
-        return;
-      }
-
-      setState(() {
-        _isScanning = false;
-      });
-
-      _showMessage('Scan failed: $e');
-    }
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => NetworkScanScreen(
+          onConnect: _connectScannedResult,
+          onSaveOnly: _saveScannedDeviceOnly,
+          onSaveAndConnect: _saveScannedDeviceAndConnect,
+        ),
+      ),
+    );
   }
 
   void _showMessage(String message) {
@@ -838,13 +640,15 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
                   spacing: 8,
                   runSpacing: 8,
                   children: [
-                    FilledButton(
-                      onPressed: _isBusy ? null : _scanNetwork,
-                      child: Text(_isScanning ? 'Scanning...' : 'Scan Network'),
+                    FilledButton.icon(
+                      onPressed: _isBusy ? null : _openNetworkScanner,
+                      icon: const Icon(Icons.manage_search),
+                      label: const Text('Scan Network'),
                     ),
                     FilledButton(
                       style: FilledButton.styleFrom(
-                        backgroundColor: manualTargetConnected ? Colors.green : null,
+                        backgroundColor:
+                            manualTargetConnected ? Colors.green : null,
                         foregroundColor: Colors.white,
                         disabledBackgroundColor: manualTargetConnected
                             ? Colors.green
@@ -859,92 +663,17 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
                       ),
                     ),
                     OutlinedButton(
-                      onPressed: _isBusy ? null : _createDeviceManuallyAndSave,
+                      onPressed:
+                          _isBusy ? null : _createDeviceManuallyAndSave,
                       child: const Text('Save Only'),
                     ),
                     OutlinedButton(
-                      onPressed: _isBusy ? null : _saveAndConnectFromManualFields,
+                      onPressed:
+                          _isBusy ? null : _saveAndConnectFromManualFields,
                       child: const Text('Save & Connect'),
                     ),
                   ],
                 ),
-                if (_scanResults.isNotEmpty) ...[
-                  const SizedBox(height: 16),
-                  const Text(
-                    'Scan Results',
-                    style: TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  ..._scanResults.map((result) {
-                    final isThisScanResultConnected =
-                        _isScanResultCurrentlyConnected(result);
-
-                    return Card(
-                      margin: const EdgeInsets.only(bottom: 8),
-                      child: Padding(
-                        padding: const EdgeInsets.all(12.0),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              result.name,
-                              style: const TextStyle(
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                            const SizedBox(height: 4),
-                            Text(result.ip),
-                            const SizedBox(height: 12),
-                            Wrap(
-                              spacing: 8,
-                              runSpacing: 8,
-                              children: [
-                                FilledButton(
-                                  style: FilledButton.styleFrom(
-                                    backgroundColor: isThisScanResultConnected
-                                        ? Colors.green
-                                        : null,
-                                    foregroundColor: Colors.white,
-                                    disabledBackgroundColor:
-                                        isThisScanResultConnected
-                                        ? Colors.green
-                                        : null,
-                                    disabledForegroundColor: Colors.white,
-                                  ),
-                                  onPressed:
-                                      (_isBusy || isThisScanResultConnected)
-                                          ? null
-                                          : () => _connectScannedResult(result),
-                                  child: Text(
-                                    isThisScanResultConnected
-                                        ? 'Connected'
-                                        : 'Connect',
-                                  ),
-                                ),
-                                OutlinedButton(
-                                  onPressed: _isBusy
-                                      ? null
-                                      : () => _saveScannedDeviceOnly(result),
-                                  child: const Text('Save Only'),
-                                ),
-                                OutlinedButton(
-                                  onPressed: _isBusy
-                                      ? null
-                                      : () =>
-                                          _saveScannedDeviceAndConnect(result),
-                                  child: const Text('Save & Connect'),
-                                ),
-                              ],
-                            ),
-                          ],
-                        ),
-                      ),
-                    );
-                  }),
-                ],
               ],
             ),
           ),
