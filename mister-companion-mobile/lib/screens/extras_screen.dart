@@ -36,6 +36,7 @@ class _ExtrasScreenState extends State<ExtrasScreen> {
   DesktopExtraStatusResult? _zaparooFrontendStatus;
   DesktopExtraStatusResult? _raCoresStatus;
   DesktopExtraStatusResult? _mms2GbCoreStatus;
+  DesktopExtraStatusResult? _papriumMegaDriveStatus;
 
   @override
   void initState() {
@@ -60,6 +61,7 @@ class _ExtrasScreenState extends State<ExtrasScreen> {
           _zaparooFrontendStatus = null;
           _raCoresStatus = null;
           _mms2GbCoreStatus = null;
+          _papriumMegaDriveStatus = null;
           _isLoading = false;
         });
       }
@@ -97,6 +99,7 @@ class _ExtrasScreenState extends State<ExtrasScreen> {
         _zaparooFrontendStatus = null;
         _raCoresStatus = null;
         _mms2GbCoreStatus = null;
+        _papriumMegaDriveStatus = null;
         _isLoading = false;
       });
       return;
@@ -117,6 +120,8 @@ class _ExtrasScreenState extends State<ExtrasScreen> {
           await _desktopExtrasActions.getRaCoresStatus(checkLatest: checkLatest);
       final mms2GbCoreStatus =
           await _desktopExtrasActions.getMms2GbCoreStatus(checkLatest: checkLatest);
+      final papriumMegaDriveStatus =
+          await _desktopExtrasActions.getPapriumMegaDriveStatus(checkLatest: checkLatest);
 
       if (!mounted) return;
 
@@ -126,6 +131,7 @@ class _ExtrasScreenState extends State<ExtrasScreen> {
         _zaparooFrontendStatus = zaparooFrontendStatus;
         _raCoresStatus = raCoresStatus;
         _mms2GbCoreStatus = mms2GbCoreStatus;
+        _papriumMegaDriveStatus = papriumMegaDriveStatus;
         _isLoading = false;
       });
     } finally {
@@ -616,6 +622,62 @@ class _ExtrasScreenState extends State<ExtrasScreen> {
     );
   }
 
+
+  Future<void> _installOrUpdatePapriumMegaDrive() async {
+    if (!_connectionService.isConnected || _isBusy) return;
+
+    final updating = _papriumMegaDriveStatus?.updateAvailable ?? false;
+    final success = await _runTaskScreen(
+      title: updating ? 'Update Paprium MegaDrive' : 'Install Paprium MegaDrive',
+      runningLabel: updating ? 'Updating Paprium MegaDrive...' : 'Installing Paprium MegaDrive...',
+      completedLabel: updating ? 'Paprium MegaDrive updated successfully.' : 'Paprium MegaDrive installed successfully.',
+      taskRunner: (onLogLine) async {
+        await _desktopExtrasActions.installOrUpdatePapriumMegaDrive(onLogLine);
+        return const StreamedCommandResult(success: true, output: '', error: '');
+      },
+    );
+
+    if (!success || !mounted) return;
+
+    await _askReturnToMenuAfterMms2Change(
+      'Paprium MegaDrive was installed or updated. Do you want to return MiSTer to the home screen now?',
+    );
+  }
+
+  Future<void> _uninstallPapriumMegaDrive() async {
+    if (!_connectionService.isConnected || _isBusy) return;
+
+    final confirmed = await _confirm(
+      title: 'Uninstall Paprium MegaDrive',
+      message:
+          'Are you sure you want to remove Paprium MegaDrive?\n\nThis removes the Paprium MegaDrive core and MGL launcher.',
+      actionLabel: 'Uninstall',
+    );
+    if (!confirmed) return;
+
+    final removeGameFolder = await _askRemovePapriumGameFolder();
+    if (removeGameFolder == null) return;
+
+    final success = await _runTaskScreen(
+      title: 'Uninstall Paprium MegaDrive',
+      runningLabel: 'Uninstalling Paprium MegaDrive...',
+      completedLabel: 'Paprium MegaDrive removed.',
+      taskRunner: (onLogLine) async {
+        await _desktopExtrasActions.uninstallPapriumMegaDrive(
+          removeGameFolder: removeGameFolder,
+          log: onLogLine,
+        );
+        return const StreamedCommandResult(success: true, output: '', error: '');
+      },
+    );
+
+    if (!success || !mounted) return;
+
+    await _askReturnToMenuAfterMms2Change(
+      'Paprium MegaDrive was removed. Do you want to return MiSTer to the home screen now?',
+    );
+  }
+
   Future<void> _check3sxForUpdates() async {
     if (!_connectionService.isConnected || _isBusy) return;
     if (!(_threeSStatus?.installed ?? false)) return;
@@ -748,6 +810,33 @@ class _ExtrasScreenState extends State<ExtrasScreen> {
   }
 
 
+  Future<void> _checkPapriumMegaDriveForUpdates() async {
+    if (!_connectionService.isConnected || _isBusy) return;
+    if (!(_papriumMegaDriveStatus?.installed ?? false)) return;
+
+    setState(() {
+      _isActionBusy = true;
+    });
+
+    try {
+      final status = await _desktopExtrasActions.getPapriumMegaDriveStatus(checkLatest: true);
+      if (!mounted) return;
+      setState(() {
+        _papriumMegaDriveStatus = status;
+      });
+      _showMessage('Paprium MegaDrive update check finished.');
+    } catch (e) {
+      _showMessage(e.toString());
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isActionBusy = false;
+        });
+      }
+    }
+  }
+
+
   Future<void> _rebootAndWaitForReconnect() async {
     if (!_connectionService.isConnected) {
       _showMessage('No active connection.');
@@ -853,6 +942,32 @@ class _ExtrasScreenState extends State<ExtrasScreen> {
     } else {
       _showMessage(result.message);
     }
+  }
+
+  Future<bool?> _askRemovePapriumGameFolder() async {
+    return await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Remove PapriumMD Game Folder?'),
+        content: const Text(
+          'Do you also want to remove /media/fat/games/PapriumMD?\n\nChoose Keep Folder if you want to keep your ROM and WAV files.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(null),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Keep Folder'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Remove Folder'),
+          ),
+        ],
+      ),
+    );
   }
 
   Future<bool> _confirm({
@@ -1034,6 +1149,33 @@ class _ExtrasScreenState extends State<ExtrasScreen> {
     ];
   }
 
+  List<ScriptAction> _buildPapriumMegaDriveActions(bool isConnected) {
+    final status = _papriumMegaDriveStatus;
+    if (status == null) return const [];
+
+    return [
+      ScriptAction(
+        label: status.installLabel,
+        onPressed: !isConnected || _isBusy || !status.installEnabled
+            ? null
+            : _installOrUpdatePapriumMegaDrive,
+        primary: true,
+      ),
+      ScriptAction(
+        label: 'Check for Updates',
+        onPressed: !isConnected || _isBusy || !status.checkUpdatesEnabled
+            ? null
+            : _checkPapriumMegaDriveForUpdates,
+      ),
+      ScriptAction(
+        label: 'Uninstall',
+        onPressed: !isConnected || _isBusy || !status.uninstallEnabled
+            ? null
+            : _uninstallPapriumMegaDrive,
+      ),
+    ];
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -1121,6 +1263,16 @@ class _ExtrasScreenState extends State<ExtrasScreen> {
             statusText: _mms2GbCoreStatus?.statusText ?? 'Unknown',
             installed: _mms2GbCoreStatus?.installed ?? false,
             actions: _buildMms2GbCoreActions(isConnected),
+          ),
+
+          const SizedBox(height: 12),
+          ScriptCard(
+            title: 'Paprium MegaDrive',
+            description:
+                'Installs Pezz82’s customized MegaDrive core for Paprium. This only installs the core and launcher. Provide your own ROM and use the correct version with WAV files, not MP3 files.',
+            statusText: _papriumMegaDriveStatus?.statusText ?? 'Unknown',
+            installed: _papriumMegaDriveStatus?.installed ?? false,
+            actions: _buildPapriumMegaDriveActions(isConnected),
           ),
 
         ],

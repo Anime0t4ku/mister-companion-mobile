@@ -865,6 +865,18 @@ class Mms2GbCoreRelease {
   });
 }
 
+class PapriumMegaDriveRelease {
+  final String version;
+  final String fileName;
+  final String downloadUrl;
+
+  const PapriumMegaDriveRelease({
+    required this.version,
+    required this.fileName,
+    required this.downloadUrl,
+  });
+}
+
 class DesktopExtrasActions {
   final ConnectionService connectionService;
 
@@ -872,6 +884,14 @@ class DesktopExtrasActions {
 
   static const String _fallbackMisterIniUrl =
       'https://raw.githubusercontent.com/Anime0t4ku/mister-companion/main/assets/MiSTer_example.ini';
+
+  static const String _papriumRepo = 'MisterPezz82/Paprium_MegaDrive_MiSTer';
+  static const String _papriumMglUrl =
+      'https://raw.githubusercontent.com/Anime0t4ku/mister-companion/main/assets/PapriumMD.mgl';
+  static const String _papriumCustomDir = '/media/fat/_Custom Cores';
+  static const String _papriumCoresDir = '/media/fat/_Custom Cores/Cores';
+  static const String _papriumMglPath = '/media/fat/_Custom Cores/PapriumMD.mgl';
+  static const String _papriumGameDir = '/media/fat/games/PapriumMD';
 
   static const String _raDefaultConfig = '''username=odelot
 password=
@@ -927,8 +947,11 @@ hardcore=0
   }
 
   Future<bool> _globExists(String pattern) async {
+    final slashIndex = pattern.lastIndexOf('/');
+    final dir = slashIndex >= 0 ? pattern.substring(0, slashIndex) : '.';
+    final filePattern = slashIndex >= 0 ? pattern.substring(slashIndex + 1) : pattern;
     final result = await connectionService.runCommand(
-      'for f in $pattern; do [ -e "\$f" ] && echo EXISTS && exit 0; done; echo MISSING',
+      'for f in ${_quote(dir)}/$filePattern; do [ -e "\$f" ] && echo EXISTS && exit 0; done; echo MISSING',
     );
     return result.success && result.message.contains('EXISTS');
   }
@@ -2036,6 +2059,153 @@ hardcore=0
     await connectionService.runCommand('rm -f ${_quote('/media/fat/Load GB-GBC Cartridge.mgl')} ${_quote('/media/fat/config/MMS2_GB_Cart.CFG')}');
     await connectionService.runCommand('rmdir /media/fat/MMS2 2>/dev/null || true');
     log('MMS2 GB Core removed.');
+  }
+
+  Future<PapriumMegaDriveRelease> _fetchLatestPapriumMegaDriveRelease() async {
+    final release = await _fetchLatestRelease(_papriumRepo);
+    final assets = json.decode(release['assets'] ?? '[]') as List<dynamic>;
+    final pattern = RegExp(r'^MegaDrive_Paprium_(\d{8})\.rbf$', caseSensitive: false);
+
+    PapriumMegaDriveRelease? latest;
+
+    for (final asset in assets) {
+      if (asset is! Map<String, dynamic>) continue;
+      final name = (asset['name'] ?? '').toString();
+      final url = (asset['browser_download_url'] ?? '').toString();
+      final match = pattern.firstMatch(name);
+      if (match == null || url.isEmpty) continue;
+
+      final candidate = PapriumMegaDriveRelease(
+        version: match.group(1)!,
+        fileName: name,
+        downloadUrl: url,
+      );
+
+      if (latest == null || candidate.version.compareTo(latest.version) > 0) {
+        latest = candidate;
+      }
+    }
+
+    if (latest != null) return latest;
+
+    throw Exception('Unable to find the latest Paprium MegaDrive RBF release asset.');
+  }
+
+  Future<String> _readInstalledPapriumMegaDriveVersion() async {
+    final result = await connectionService.runCommand(
+      'for f in ${_quote(_papriumCoresDir)}/MegaDrive_Paprium_*.rbf; do [ -e "\$f" ] && basename "\$f"; done | sort | tail -n 1',
+    );
+    if (!result.success) return '';
+
+    final names = result.message
+        .trim()
+        .split('\n')
+        .where((line) => line.trim().isNotEmpty)
+        .toList();
+    final name = names.isEmpty ? '' : names.last.trim();
+    final match = RegExp(r'^MegaDrive_Paprium_(\d{8})\.rbf$', caseSensitive: false).firstMatch(name);
+    return match?.group(1) ?? '';
+  }
+
+  Future<bool> _isPapriumMegaDriveInstalled() async {
+    return await _globExists('$_papriumCoresDir/MegaDrive_Paprium_*.rbf') &&
+        await _pathExists(_papriumMglPath) &&
+        await _pathExists(_papriumGameDir);
+  }
+
+  Future<DesktopExtraStatusResult> getPapriumMegaDriveStatus({bool checkLatest = false}) async {
+    String latestVersion = '';
+    String latestError = '';
+
+    if (checkLatest) {
+      try {
+        latestVersion = (await _fetchLatestPapriumMegaDriveRelease()).version;
+      } catch (e) {
+        latestError = e.toString();
+      }
+    }
+
+    final installed = await _isPapriumMegaDriveInstalled();
+    final installedVersion = installed ? await _readInstalledPapriumMegaDriveVersion() : '';
+    final updateAvailable = installed &&
+        latestVersion.isNotEmpty &&
+        (installedVersion.isEmpty || installedVersion != latestVersion);
+
+    return DesktopExtraStatusResult(
+      installed: installed,
+      installedVersion: installedVersion,
+      latestVersion: latestVersion,
+      latestError: latestError,
+      updateAvailable: updateAvailable,
+      configured: installed,
+      dataFilePresent: false,
+      statusText: !installed
+          ? 'Not installed'
+          : updateAvailable
+              ? 'Update available'
+              : 'Installed',
+      installLabel: installed ? (updateAvailable ? 'Update' : 'Installed') : 'Install',
+      installEnabled: !installed || updateAvailable,
+      checkUpdatesEnabled: installed,
+      uploadEnabled: false,
+      editConfigEnabled: false,
+      uninstallEnabled: installed,
+    );
+  }
+
+  Future<void> installOrUpdatePapriumMegaDrive(void Function(String line) log) async {
+    final latest = await _fetchLatestPapriumMegaDriveRelease();
+    final corePath = '$_papriumCoresDir/${latest.fileName}';
+
+    log('Latest Paprium MegaDrive core: ${latest.fileName}');
+    log('Downloading core from Pezz82 release...');
+    final coreBytes = await _downloadBytes(latest.downloadUrl);
+
+    log('Downloading launcher MGL...');
+    final mglBytes = await _downloadBytes(_papriumMglUrl);
+
+    await _runOrThrow(
+      'mkdir -p ${_quote(_papriumCoresDir)} ${_quote(_papriumGameDir)}',
+      'Failed to create Paprium MegaDrive folders',
+    );
+
+    log('Uploading core: $corePath');
+    await _writeRemoteBytes(corePath, coreBytes);
+
+    log('Removing older Paprium MegaDrive core files...');
+    await connectionService.runCommand(
+      'for f in ${_quote(_papriumCoresDir)}/MegaDrive_Paprium_*.rbf; do [ -e "\$f" ] || continue; [ "\$f" = ${_quote(corePath)} ] && continue; rm -f "\$f"; done',
+    );
+
+    log('Uploading launcher: $_papriumMglPath');
+    await _writeRemoteBytes(_papriumMglPath, mglBytes);
+
+    await _runOrThrow('mkdir -p ${_quote(_papriumGameDir)}', 'Failed to create PapriumMD game folder');
+
+    log('Paprium MegaDrive installed successfully.');
+  }
+
+  Future<void> uninstallPapriumMegaDrive({
+    required bool removeGameFolder,
+    required void Function(String line) log,
+  }) async {
+    log('Removing Paprium MegaDrive core and launcher...');
+    await connectionService.runCommand(
+      'for f in ${_quote(_papriumCoresDir)}/MegaDrive_Paprium_*.rbf; do [ -e "\$f" ] && rm -f "\$f"; done',
+    );
+    await connectionService.runCommand('rm -f ${_quote(_papriumMglPath)}');
+
+    if (removeGameFolder) {
+      log('Removing PapriumMD game folder...');
+      await connectionService.runCommand('rm -rf ${_quote(_papriumGameDir)}');
+    } else {
+      log('Keeping PapriumMD game folder.');
+    }
+
+    await connectionService.runCommand('rmdir ${_quote(_papriumCoresDir)} 2>/dev/null || true');
+    await connectionService.runCommand('rmdir ${_quote(_papriumCustomDir)} 2>/dev/null || true');
+
+    log('Paprium MegaDrive removed.');
   }
 
 }
