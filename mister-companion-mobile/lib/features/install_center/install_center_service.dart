@@ -1,0 +1,1341 @@
+import 'dart:convert';
+
+import 'package:archive/archive.dart';
+import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../../services/connection_service.dart';
+import '../../services/scripts_service.dart';
+import '../../services/wallpapers_service.dart';
+import '../scripts/actions/auto_time_actions.dart';
+import '../scripts/actions/cd_game_organizer_actions.dart';
+import '../scripts/actions/cifs_mount_actions.dart';
+import '../scripts/actions/dav_browser_actions.dart';
+import '../scripts/actions/extras_actions.dart';
+import '../scripts/actions/ftp_save_sync_actions.dart';
+import '../scripts/actions/migrate_sd_actions.dart';
+import '../scripts/actions/ra_viewer_actions.dart';
+import '../scripts/actions/static_wallpaper_actions.dart';
+import '../scripts/actions/syncthing_actions.dart';
+import '../scripts/actions/update_all_actions.dart';
+import '../scripts/actions/zaparoo_actions.dart';
+import '../scripts/script_definitions.dart';
+import 'install_center_models.dart';
+
+class InstallCenterService {
+  static const String hubRawBaseUrl =
+      'https://raw.githubusercontent.com/Anime0t4ku/mister-companion-hub/main/';
+  static const String catalogUrl = '${hubRawBaseUrl}generated/catalog_full.json';
+  static const String _cacheKey = 'install_center_catalog_json_v1';
+  static const String _romManifestPath =
+      '/media/fat/Scripts/.config/mister_companion/install_center/installed_roms.json';
+  static const String _romManifestDir =
+      '/media/fat/Scripts/.config/mister_companion/install_center';
+
+  static const String _megaVgmDriveRepo = 'dai-VGM/MegaVGMDrive';
+  static const String _megaVgmDriveRbfName = 'VGM_MD_MiSTer.rbf';
+  static const String _megaVgmDriveMglUrl =
+      'https://raw.githubusercontent.com/Anime0t4ku/mister-companion/main/assets/MegaVGMDrive.mgl';
+  static const String _megaVgmDriveCustomDir = '/media/fat/_Custom Cores';
+  static const String _megaVgmDriveCoresDir = '/media/fat/_Custom Cores/Cores';
+  static const String _megaVgmDriveGameDir = '/media/fat/games/MegaVGMDrive';
+  static const String _megaVgmDriveMglPath =
+      '/media/fat/_Custom Cores/MegaVGMDrive.mgl';
+  static const String _megaVgmDriveRbfPath =
+      '/media/fat/_Custom Cores/Cores/VGM_MD_MiSTer.rbf';
+  static const String _megaVgmDriveConfigDir =
+      '/media/fat/Scripts/.config/MegaVGMDrive';
+  static const String _megaVgmDriveMarkerPath =
+      '/media/fat/Scripts/.config/MegaVGMDrive/release.json';
+
+  final ConnectionService connectionService;
+  final ScriptsService scriptsService;
+  final WallpapersService wallpapersService;
+
+  late final UpdateAllActions _updateAllActions;
+  late final ZaparooActions _zaparooActions;
+  late final MigrateSdActions _migrateSdActions;
+  late final CifsMountActions _cifsMountActions;
+  late final AutoTimeActions _autoTimeActions;
+  late final CdGameOrganizerActions _cdGameOrganizerActions;
+  late final DavBrowserActions _davBrowserActions;
+  late final FtpSaveSyncActions _ftpSaveSyncActions;
+  late final StaticWallpaperActions _staticWallpaperActions;
+  late final SyncthingActions _syncthingActions;
+  late final RaViewerActions _raViewerActions;
+  late final ExtrasActions _extrasActions;
+  late final DesktopExtrasActions _desktopExtrasActions;
+
+  InstallCenterService({
+    required this.connectionService,
+    required this.scriptsService,
+    required this.wallpapersService,
+  }) {
+    _updateAllActions = UpdateAllActions(
+      connectionService: connectionService,
+      scriptsService: scriptsService,
+    );
+    _zaparooActions = ZaparooActions(
+      connectionService: connectionService,
+      scriptsService: scriptsService,
+    );
+    _migrateSdActions = MigrateSdActions(
+      connectionService: connectionService,
+      scriptsService: scriptsService,
+    );
+    _cifsMountActions = CifsMountActions(
+      connectionService: connectionService,
+      scriptsService: scriptsService,
+    );
+    _autoTimeActions = AutoTimeActions(
+      connectionService: connectionService,
+      scriptsService: scriptsService,
+    );
+    _cdGameOrganizerActions = CdGameOrganizerActions(
+      connectionService: connectionService,
+      scriptsService: scriptsService,
+    );
+    _davBrowserActions = DavBrowserActions(
+      connectionService: connectionService,
+      scriptsService: scriptsService,
+    );
+    _ftpSaveSyncActions = FtpSaveSyncActions(
+      connectionService: connectionService,
+      scriptsService: scriptsService,
+    );
+    _staticWallpaperActions = StaticWallpaperActions(
+      connectionService: connectionService,
+      scriptsService: scriptsService,
+    );
+    _syncthingActions = SyncthingActions(
+      connectionService: connectionService,
+      scriptsService: scriptsService,
+    );
+    _raViewerActions = RaViewerActions(
+      connectionService: connectionService,
+      scriptsService: scriptsService,
+    );
+    _extrasActions = ExtrasActions(connectionService: connectionService);
+    _desktopExtrasActions = DesktopExtrasActions(
+      connectionService: connectionService,
+    );
+  }
+
+  Future<InstallCenterCatalog> loadCatalog({bool forceRefresh = false}) async {
+    final prefs = await SharedPreferences.getInstance();
+
+    if (!forceRefresh) {
+      final cached = prefs.getString(_cacheKey);
+      if (cached != null && cached.trim().isNotEmpty) {
+        try {
+          return InstallCenterCatalog.fromJson(jsonDecode(cached));
+        } catch (_) {}
+      }
+    }
+
+    try {
+      final response = await http.get(
+        Uri.parse(catalogUrl),
+        headers: const {
+          'Accept': 'application/json,text/plain,*/*',
+          'User-Agent': 'MiSTerCompanionMobile/InstallCenter',
+        },
+      ).timeout(const Duration(seconds: 15));
+
+      if (response.statusCode >= 200 && response.statusCode < 300) {
+        await prefs.setString(_cacheKey, response.body);
+        return InstallCenterCatalog.fromJson(jsonDecode(response.body));
+      }
+    } catch (_) {}
+
+    final cached = prefs.getString(_cacheKey);
+    if (cached != null && cached.trim().isNotEmpty) {
+      return InstallCenterCatalog.fromJson(jsonDecode(cached));
+    }
+
+    return InstallCenterCatalog.fromJson(_fallbackCatalog);
+  }
+
+  String resolveThumbnailUrl(InstallCenterCatalog catalog, InstallCenterItem item) {
+    final categoryDefault = catalog.categories.any((category) => category.id == item.category)
+        ? 'assets/defaults/${item.category}.png'
+        : '';
+
+    final candidates = <String>[
+      item.resolvedThumbnail,
+      item.thumbnail,
+      categoryDefault,
+    ];
+
+    for (final candidate in candidates) {
+      final trimmed = candidate.trim();
+      if (trimmed.isEmpty) continue;
+      if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
+        return trimmed;
+      }
+      return '$hubRawBaseUrl${trimmed.replaceFirst(RegExp(r'^/+'), '')}';
+    }
+
+    return '';
+  }
+
+  Future<Map<String, InstallCenterStatus>> checkStatuses(
+    List<InstallCenterItem> items, {
+    bool checkLatest = false,
+  }) async {
+    final statuses = <String, InstallCenterStatus>{};
+    for (final item in items) {
+      statuses[item.id] = await checkStatus(item, checkLatest: checkLatest);
+    }
+    return statuses;
+  }
+
+  Future<InstallCenterStatus> checkStatus(
+    InstallCenterItem item, {
+    bool checkLatest = false,
+  }) async {
+    if (!connectionService.isConnected) {
+      return const InstallCenterStatus.needsConnection();
+    }
+
+    if (item.type == 'script') {
+      return _checkScriptStatus(item.handler);
+    }
+
+    if (item.type == 'wallpaper_pack') {
+      return _checkWallpaperStatus(item.handler == 'wallpaper_pack' ? item.id : item.handler);
+    }
+
+    if (item.type == 'rom') {
+      return _checkRomStatus(item);
+    }
+
+    return _checkExtraStatus(item.handler, checkLatest: checkLatest);
+  }
+
+  Future<InstallCenterStatus> _checkScriptStatus(String handler) async {
+    ScriptDefinition? definition;
+    for (final candidate in scriptDefinitions) {
+      if (candidate.key == handler) {
+        definition = candidate;
+        break;
+      }
+    }
+    if (definition == null) {
+      return const InstallCenterStatus.unsupported();
+    }
+
+    final result = await connectionService.runCommand(definition.checkCommand);
+    final installed = result.success && result.message.trim() == 'installed';
+    final extra = <String, dynamic>{};
+    var statusText = installed ? 'Installed' : 'Not installed';
+
+    if (installed) {
+      if (handler == 'update_all') {
+        final initialized = await scriptsService.isUpdateAllInitialized();
+        extra['update_all_initialized'] = initialized;
+        if (!initialized) statusText = 'Installed, not initialized';
+      } else if (handler == 'zaparoo') {
+        final enabled = await scriptsService.isZaparooServiceEnabled();
+        extra['service_enabled'] = enabled;
+        statusText = enabled ? 'Installed, service enabled' : 'Installed, service disabled';
+      } else if (handler == 'cifs_mount') {
+        final configured = await _cifsMountActions.isConfigured();
+        extra['configured'] = configured;
+        statusText = configured ? 'Installed, configured' : 'Installed, not configured';
+      } else if (handler == 'dav_browser') {
+        final configured = await _davBrowserActions.isConfigured();
+        extra['configured'] = configured;
+        statusText = configured ? 'Installed, configured' : 'Installed, not configured';
+      } else if (handler == 'ftp_save_sync') {
+        final configured = await _ftpSaveSyncActions.isConfigured();
+        final serviceEnabled = await _ftpSaveSyncActions.isServiceEnabled();
+        extra['configured'] = configured;
+        extra['service_enabled'] = serviceEnabled;
+        if (!configured) {
+          statusText = 'Installed, not configured';
+        } else {
+          statusText = serviceEnabled
+              ? 'Installed, start on boot enabled'
+              : 'Installed, start on boot disabled';
+        }
+      } else if (handler == 'static_wallpaper') {
+        final saved = await _staticWallpaperActions.hasSavedSelection();
+        final active = await _staticWallpaperActions.hasActiveWallpaper();
+        extra['static_wallpaper_saved'] = saved;
+        extra['static_wallpaper_active'] = active;
+        if (active) {
+          statusText = 'Installed, wallpaper active';
+        } else if (saved) {
+          statusText = 'Installed, selection saved';
+        }
+      } else if (handler == 'syncthing') {
+        final bootEnabled = await _syncthingActions.isStartOnBootEnabled();
+        final running = await _syncthingActions.isRunning();
+        extra['service_enabled'] = bootEnabled;
+        extra['running'] = running;
+        statusText = bootEnabled
+            ? 'Installed, start on boot enabled'
+            : 'Installed, start on boot disabled';
+      } else if (handler == 'ra_viewer') {
+        final configured = await _raViewerActions.isConfigured();
+        extra['configured'] = configured;
+        statusText = configured ? 'Installed, configured' : 'Installed, not configured';
+      }
+    }
+
+    return InstallCenterStatus(
+      kind: installed
+          ? InstallCenterStatusKind.installed
+          : InstallCenterStatusKind.notInstalled,
+      installed: installed,
+      updateAvailable: false,
+      installEnabled: !installed,
+      uninstallEnabled: installed,
+      statusText: statusText,
+      extra: extra,
+    );
+  }
+
+  Future<InstallCenterStatus> _checkWallpaperStatus(String handler) async {
+    final resolvedHandler = handler == 'wallpaper_pack' ? '' : handler;
+    final effectiveHandler = resolvedHandler.isEmpty ? handler : resolvedHandler;
+
+    if (effectiveHandler == 'ranny_snice_wallpapers') {
+      final state169 = await wallpapersService.getSourceState(WallpapersService.ranny169);
+      final state43 = await wallpapersService.getSourceState(WallpapersService.ranny43);
+      final installed = state169.hasInstalled || state43.hasInstalled;
+      final missing = (state169.hasInstalled && state169.hasMissing) ||
+          (state43.hasInstalled && state43.hasMissing);
+      return InstallCenterStatus(
+        kind: installed
+            ? missing
+                ? InstallCenterStatusKind.updateAvailable
+                : InstallCenterStatusKind.installed
+            : InstallCenterStatusKind.notInstalled,
+        installed: installed,
+        updateAvailable: installed && missing,
+        installEnabled: state169.isInstallEnabled || state43.isInstallEnabled,
+        uninstallEnabled: state169.isRemoveEnabled || state43.isRemoveEnabled,
+        statusText: installed
+            ? missing
+                ? 'Update available'
+                : 'Installed'
+            : 'Not installed',
+        extra: <String, dynamic>{
+          'ranny_169_installed': state169.hasInstalled,
+          'ranny_169_missing': state169.hasMissing,
+          'ranny_169_install_enabled': state169.isInstallEnabled,
+          'ranny_169_label': state169.installLabel,
+          'ranny_43_installed': state43.hasInstalled,
+          'ranny_43_missing': state43.hasMissing,
+          'ranny_43_install_enabled': state43.isInstallEnabled,
+          'ranny_43_label': state43.installLabel,
+        },
+      );
+    }
+
+    final source = _wallpaperSourceForHandler(effectiveHandler);
+    if (source == null) {
+      return const InstallCenterStatus.unsupported();
+    }
+
+    final state = await wallpapersService.getSourceState(source);
+    return InstallCenterStatus(
+      kind: state.hasInstalled
+          ? state.hasMissing
+              ? InstallCenterStatusKind.updateAvailable
+              : InstallCenterStatusKind.installed
+          : InstallCenterStatusKind.notInstalled,
+      installed: state.hasInstalled,
+      updateAvailable: state.hasInstalled && state.hasMissing,
+      installEnabled: state.isInstallEnabled,
+      uninstallEnabled: state.isRemoveEnabled,
+      statusText: state.hasInstalled
+          ? state.hasMissing
+              ? 'Update available'
+              : 'Installed'
+          : 'Not installed',
+      extra: <String, dynamic>{
+        'wallpaper_installed': state.hasInstalled,
+        'wallpaper_missing': state.hasMissing,
+        'wallpaper_label': state.installLabel,
+      },
+    );
+  }
+
+  Future<InstallCenterStatus> _checkExtraStatus(
+    String handler, {
+    required bool checkLatest,
+  }) async {
+    try {
+      if (handler == '3s_arm') {
+        final status = await _extrasActions.get3sxStatus(checkLatest: checkLatest);
+        return _fromExtraStatus(
+          installed: status.installed,
+          updateAvailable: status.updateAvailable,
+          installEnabled: status.installEnabled,
+          uninstallEnabled: status.uninstallEnabled,
+          statusText: status.statusText,
+          installedVersion: status.installedVersion,
+          latestVersion: status.latestVersion,
+          latestError: status.latestError,
+          extra: <String, dynamic>{
+            'install_label': status.installLabel,
+            'upload_enabled': status.uploadEnabled,
+            'afs_present': status.afsPresent,
+          },
+        );
+      }
+
+      if (handler == 'megavgmdrive') {
+        return _checkMegaVgmDriveStatus(checkLatest: checkLatest);
+      }
+
+      final status = switch (handler) {
+        'sonic_mania_mister' =>
+          await _desktopExtrasActions.getSonicManiaStatus(checkLatest: checkLatest),
+        'zaparoo_frontend' =>
+          await _desktopExtrasActions.getZaparooFrontendStatus(checkLatest: checkLatest),
+        'retroachievement_cores' =>
+          await _desktopExtrasActions.getRaCoresStatus(checkLatest: checkLatest),
+        'mms2_gb_core' =>
+          await _desktopExtrasActions.getMms2GbCoreStatus(checkLatest: checkLatest),
+        'paprium_megadrive' =>
+          await _desktopExtrasActions.getPapriumMegaDriveStatus(checkLatest: checkLatest),
+        _ => null,
+      };
+
+      if (status == null) {
+        return const InstallCenterStatus.unsupported();
+      }
+
+      return _fromExtraStatus(
+        installed: status.installed,
+        updateAvailable: status.updateAvailable,
+        installEnabled: status.installEnabled,
+        uninstallEnabled: status.uninstallEnabled,
+        statusText: status.statusText,
+        installedVersion: status.installedVersion,
+        latestVersion: status.latestVersion,
+        latestError: status.latestError,
+        extra: <String, dynamic>{
+          'install_label': status.installLabel,
+          'check_updates_enabled': status.checkUpdatesEnabled,
+          'upload_enabled': status.uploadEnabled,
+          'edit_config_enabled': status.editConfigEnabled,
+          'data_file_present': status.dataFilePresent,
+          'configured': status.configured,
+        },
+      );
+    } catch (e) {
+      return InstallCenterStatus(
+        kind: InstallCenterStatusKind.unknown,
+        installed: false,
+        updateAvailable: false,
+        installEnabled: false,
+        uninstallEnabled: false,
+        statusText: 'Status check failed',
+        latestError: e.toString(),
+      );
+    }
+  }
+
+  InstallCenterStatus _fromExtraStatus({
+    required bool installed,
+    required bool updateAvailable,
+    required bool installEnabled,
+    required bool uninstallEnabled,
+    required String statusText,
+    required String installedVersion,
+    required String latestVersion,
+    required String latestError,
+    Map<String, dynamic> extra = const <String, dynamic>{},
+  }) {
+    return InstallCenterStatus(
+      kind: updateAvailable
+          ? InstallCenterStatusKind.updateAvailable
+          : installed
+              ? InstallCenterStatusKind.installed
+              : InstallCenterStatusKind.notInstalled,
+      installed: installed,
+      updateAvailable: updateAvailable,
+      installEnabled: installEnabled,
+      uninstallEnabled: uninstallEnabled,
+      statusText: _cleanStatusText(statusText),
+      installedVersion: installedVersion,
+      latestVersion: latestVersion,
+      latestError: latestError,
+      extra: extra,
+    );
+  }
+
+  Future<StreamedCommandResult> installOrUpdate(
+    InstallCenterItem item,
+    void Function(String line) onLogLine, {
+    String? romInstallPath,
+  }) async {
+    if (!connectionService.isConnected) {
+      return const StreamedCommandResult(
+        success: false,
+        output: '',
+        error: 'No active MiSTer connection.',
+      );
+    }
+
+    if (item.type == 'script') {
+      return _installScript(item.handler, onLogLine);
+    }
+
+    if (item.type == 'wallpaper_pack') {
+      final source = wallpaperSourceForItem(item);
+      if (source == null) return _unsupportedResult();
+      return wallpapersService.installSource(source, onLogLine);
+    }
+
+    if (item.type == 'rom') {
+      return _installRomItem(item, onLogLine, installPath: romInstallPath);
+    }
+
+    if (item.handler == '3s_arm') {
+      await _extrasActions.installOrUpdate3sx(onLogLine);
+      return _successResult();
+    }
+
+    if (item.handler == 'megavgmdrive') {
+      return _installMegaVgmDrive(onLogLine);
+    }
+
+    switch (item.handler) {
+      case 'sonic_mania_mister':
+        await _desktopExtrasActions.installOrUpdateSonicMania(onLogLine);
+        return _successResult();
+      case 'zaparoo_frontend':
+        await _desktopExtrasActions.installOrUpdateZaparooFrontend(onLogLine);
+        return _successResult();
+      case 'retroachievement_cores':
+        await _desktopExtrasActions.installOrUpdateRaCores(onLogLine);
+        return _successResult();
+      case 'mms2_gb_core':
+        await _desktopExtrasActions.installOrUpdateMms2GbCore(onLogLine);
+        return _successResult();
+      case 'paprium_megadrive':
+        await _desktopExtrasActions.installOrUpdatePapriumMegaDrive(onLogLine);
+        return _successResult();
+    }
+
+    return _unsupportedResult();
+  }
+
+  Future<StreamedCommandResult> uninstall(
+    InstallCenterItem item,
+    void Function(String line) onLogLine,
+  ) async {
+    if (!connectionService.isConnected) {
+      return const StreamedCommandResult(
+        success: false,
+        output: '',
+        error: 'No active MiSTer connection.',
+      );
+    }
+
+    if (item.type == 'script') {
+      return _uninstallScript(item.handler, onLogLine);
+    }
+
+    if (item.type == 'wallpaper_pack') {
+      final source = wallpaperSourceForItem(item);
+      if (source == null) return _unsupportedResult();
+      return wallpapersService.removeSource(source, onLogLine);
+    }
+
+    if (item.type == 'rom') {
+      return _uninstallRomItem(item, onLogLine);
+    }
+
+    if (item.handler == '3s_arm') {
+      await _extrasActions.uninstall3sx(onLogLine);
+      return _successResult();
+    }
+
+    if (item.handler == 'megavgmdrive') {
+      return _uninstallMegaVgmDrive(onLogLine);
+    }
+
+    switch (item.handler) {
+      case 'sonic_mania_mister':
+        await _desktopExtrasActions.uninstallSonicMania(onLogLine);
+        return _successResult();
+      case 'zaparoo_frontend':
+        await _desktopExtrasActions.uninstallZaparooFrontend(onLogLine);
+        return _successResult();
+      case 'retroachievement_cores':
+        await _desktopExtrasActions.uninstallRaCores(onLogLine);
+        return _successResult();
+      case 'mms2_gb_core':
+        await _desktopExtrasActions.uninstallMms2GbCore(onLogLine);
+        return _successResult();
+      case 'paprium_megadrive':
+        await _desktopExtrasActions.uninstallPapriumMegaDrive(
+          removeGameFolder: false,
+          log: onLogLine,
+        );
+        return _successResult();
+    }
+
+    return _unsupportedResult();
+  }
+
+  Future<StreamedCommandResult> _installScript(
+    String handler,
+    void Function(String line) onLogLine,
+  ) {
+    return switch (handler) {
+      'update_all' => _updateAllActions.install(onLogLine),
+      'zaparoo' => _zaparooActions.install(onLogLine),
+      'migrate_sd' => _migrateSdActions.install(onLogLine),
+      'cifs_mount' => _cifsMountActions.install(onLogLine),
+      'auto_time' => _autoTimeActions.install(onLogLine),
+      'cd_game_organizer' => _cdGameOrganizerActions.install(onLogLine),
+      'dav_browser' => _davBrowserActions.install(onLogLine),
+      'ftp_save_sync' => _ftpSaveSyncActions.install(onLogLine),
+      'static_wallpaper' => _staticWallpaperActions.install(onLogLine),
+      'syncthing' => _syncthingActions.install(onLogLine),
+      'ra_viewer' => _raViewerActions.install(onLogLine),
+      _ => Future.value(_unsupportedResult()),
+    };
+  }
+
+  Future<StreamedCommandResult> _uninstallScript(
+    String handler,
+    void Function(String line) onLogLine,
+  ) {
+    return switch (handler) {
+      'cifs_mount' => _cifsMountActions.uninstall(onLogLine),
+      'auto_time' => _autoTimeActions.uninstall(onLogLine),
+      'cd_game_organizer' => _cdGameOrganizerActions.uninstall(onLogLine),
+      'dav_browser' => _davBrowserActions.uninstall(onLogLine),
+      'ftp_save_sync' => _ftpSaveSyncActions.uninstall(onLogLine),
+      'static_wallpaper' => _staticWallpaperActions.uninstall(onLogLine),
+      'syncthing' => _syncthingActions.uninstall(onLogLine),
+      'ra_viewer' => _raViewerActions.uninstall(onLogLine),
+      _ => _genericScriptUninstall(handler, onLogLine),
+    };
+  }
+
+  Future<StreamedCommandResult> _genericScriptUninstall(
+    String handler,
+    void Function(String line) onLogLine,
+  ) async {
+    if (!scriptDefinitions.any((definition) => definition.key == handler)) {
+      return _unsupportedResult();
+    }
+
+    final path = '/media/fat/Scripts/$handler.sh';
+    onLogLine('Removing $path...');
+    final result = await connectionService.runCommand('rm -f ${_quote(path)}');
+    if (!result.success) {
+      return StreamedCommandResult(
+        success: false,
+        output: '',
+        error: 'Failed to remove $path: ${result.message}',
+      );
+    }
+    onLogLine('Removed $handler.');
+    return _successResult();
+  }
+
+  WallpaperSourceDefinition? wallpaperSourceForItem(InstallCenterItem item) {
+    final handler = item.handler == 'wallpaper_pack' ? item.id : item.handler;
+    return _wallpaperSourceForHandler(handler);
+  }
+
+  WallpaperSourceDefinition? _wallpaperSourceForHandler(String handler) {
+    return switch (handler) {
+      'ranny_snice_wallpapers' => WallpapersService.rannyAll,
+      'pcn_challenge_wallpapers' => WallpapersService.pcnChallenge,
+      'pcn_premium_wallpapers' => WallpapersService.pcnPremium,
+      'anime0t4ku_wallpapers' => WallpapersService.anime0t4ku,
+      _ => null,
+    };
+  }
+
+  Future<InstallCenterStatus> _checkMegaVgmDriveStatus({required bool checkLatest}) async {
+    final rbfExists = await _pathExists(_megaVgmDriveRbfPath);
+    final mglExists = await _pathExists(_megaVgmDriveMglPath);
+    final installed = rbfExists && mglExists;
+    final partial = (rbfExists || mglExists) && !installed;
+    final installedVersion = await _readMegaVgmDriveInstalledVersion();
+
+    var latestVersion = '';
+    var latestError = '';
+    var updateAvailable = false;
+
+    if (checkLatest) {
+      try {
+        final latest = await _fetchLatestMegaVgmDriveRelease();
+        latestVersion = latest.version;
+        updateAvailable = installed &&
+            latestVersion.isNotEmpty &&
+            (installedVersion.isEmpty || installedVersion != latestVersion);
+      } catch (e) {
+        latestError = e.toString();
+      }
+    }
+
+    return InstallCenterStatus(
+      kind: updateAvailable
+          ? InstallCenterStatusKind.updateAvailable
+          : installed
+              ? InstallCenterStatusKind.installed
+              : partial
+                  ? InstallCenterStatusKind.partial
+                  : InstallCenterStatusKind.notInstalled,
+      installed: installed,
+      updateAvailable: updateAvailable,
+      installEnabled: !installed || updateAvailable || partial,
+      uninstallEnabled: installed || partial,
+      statusText: updateAvailable
+          ? 'Update available'
+          : installed
+              ? 'Installed'
+              : partial
+                  ? 'Missing files'
+                  : 'Not installed',
+      installedVersion: installedVersion,
+      latestVersion: latestVersion,
+      latestError: latestError,
+      extra: <String, dynamic>{'folder_open_enabled': installed || partial},
+    );
+  }
+
+  Future<StreamedCommandResult> _installMegaVgmDrive(
+    void Function(String line) onLogLine,
+  ) async {
+    try {
+      onLogLine('Checking latest MegaVGMDrive release...');
+      final latest = await _fetchLatestMegaVgmDriveRelease();
+
+      onLogLine('Latest MegaVGMDrive core: ${latest.fileName} (${latest.version})');
+      onLogLine('Downloading ${latest.fileName}...');
+      final rbfBytes = await _downloadBytes(latest.rbfUrl);
+
+      onLogLine('Downloading launcher...');
+      final mglBytes = await _downloadBytes(_megaVgmDriveMglUrl);
+
+      final mkdirResult = await connectionService.runCommand(
+        'mkdir -p ${_quote(_megaVgmDriveCoresDir)} ${_quote(_megaVgmDriveGameDir)} ${_quote(_megaVgmDriveConfigDir)}',
+      );
+      if (!mkdirResult.success) {
+        return StreamedCommandResult(
+          success: false,
+          output: '',
+          error: 'Failed to create MegaVGMDrive folders: ${mkdirResult.message}',
+        );
+      }
+
+      final marker = jsonEncode({
+        'schema_version': 1,
+        'installed_at': DateTime.now().toUtc().toIso8601String(),
+        'tag': latest.version,
+        'version': latest.version,
+        'filename': latest.fileName,
+        'rbf_url': latest.rbfUrl,
+      });
+
+      final uploadResult = await connectionService.uploadBytesBatch(
+        items: [
+          BatchUploadItem(remotePath: _megaVgmDriveRbfPath, bytes: rbfBytes),
+          BatchUploadItem(remotePath: _megaVgmDriveMglPath, bytes: mglBytes),
+          BatchUploadItem(
+            remotePath: _megaVgmDriveMarkerPath,
+            bytes: utf8.encode(marker),
+          ),
+        ],
+      );
+
+      if (!uploadResult.success) {
+        return StreamedCommandResult(
+          success: false,
+          output: '',
+          error: uploadResult.errors.join('\n'),
+        );
+      }
+
+      onLogLine('MegaVGMDrive ${latest.version} installed.');
+      onLogLine('Game folder ready at /media/fat/games/MegaVGMDrive.');
+      onLogLine('Soft reboot MiSTer if the menu entry is not visible yet.');
+      return _successResult();
+    } catch (e) {
+      return StreamedCommandResult(
+        success: false,
+        output: '',
+        error: 'Failed to install MegaVGMDrive: $e',
+      );
+    }
+  }
+
+  Future<StreamedCommandResult> _uninstallMegaVgmDrive(
+    void Function(String line) onLogLine,
+  ) async {
+    onLogLine('Removing MegaVGMDrive files...');
+    final commands = [
+      'rm -f ${_quote(_megaVgmDriveRbfPath)}',
+      'rm -f ${_quote(_megaVgmDriveMglPath)}',
+      'rm -f ${_quote(_megaVgmDriveMarkerPath)}',
+      'rmdir ${_quote(_megaVgmDriveConfigDir)} 2>/dev/null || true',
+      'rmdir ${_quote(_megaVgmDriveCoresDir)} 2>/dev/null || true',
+      'rmdir ${_quote(_megaVgmDriveCustomDir)} 2>/dev/null || true',
+    ];
+
+    for (final command in commands) {
+      final result = await connectionService.runCommand(command);
+      if (!result.success) {
+        return StreamedCommandResult(
+          success: false,
+          output: '',
+          error: result.message,
+        );
+      }
+    }
+
+    onLogLine('MegaVGMDrive files removed.');
+    onLogLine('Game folder was kept at /media/fat/games/MegaVGMDrive.');
+    return _successResult();
+  }
+
+  Future<String> _readMegaVgmDriveInstalledVersion() async {
+    final result = await connectionService.runCommand(
+      'cat ${_quote(_megaVgmDriveMarkerPath)} 2>/dev/null',
+    );
+    if (!result.success || result.message.trim().isEmpty) return '';
+    try {
+      final data = jsonDecode(result.message);
+      if (data is Map) {
+        return (data['version'] ?? data['tag'] ?? '').toString().trim();
+      }
+    } catch (_) {}
+    return '';
+  }
+
+  Future<bool> _pathExists(String path) async {
+    final result = await connectionService.runCommand(
+      'test -e ${_quote(path)} && echo EXISTS || echo MISSING',
+    );
+    return result.success && result.message.contains('EXISTS');
+  }
+
+  Future<_MegaVgmDriveRelease> _fetchLatestMegaVgmDriveRelease() async {
+    final latestUri = Uri.parse('https://github.com/$_megaVgmDriveRepo/releases/latest');
+    final client = http.Client();
+    String version = '';
+
+    try {
+      final request = http.Request('GET', latestUri)
+        ..followRedirects = false
+        ..headers.addAll(const {
+          'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+          'User-Agent': 'MiSTerCompanionMobile',
+        });
+      final response = await client.send(request);
+      final location = response.headers['location'];
+      final finalUrl = location == null ? '' : latestUri.resolve(location).toString();
+      const marker = '/releases/tag/';
+      if (finalUrl.contains(marker)) {
+        version = Uri.decodeComponent(finalUrl.split(marker).last.split('?').first.trim());
+      }
+    } finally {
+      client.close();
+    }
+
+    if (version.isEmpty) {
+      throw Exception('Unable to determine latest MegaVGMDrive release.');
+    }
+
+    final assetsResponse = await http.get(
+      Uri.parse('https://github.com/$_megaVgmDriveRepo/releases/expanded_assets/$version'),
+      headers: const {
+        'Accept': 'text/html,*/*',
+        'User-Agent': 'MiSTerCompanionMobile',
+      },
+    );
+
+    final hrefPattern = RegExp('href="([^"]+)"');
+    for (final match in hrefPattern.allMatches(assetsResponse.body)) {
+      final href = (match.group(1) ?? '').replaceAll('&amp;', '&');
+      if (!href.contains('/releases/download/')) continue;
+      if (!href.contains('/$_megaVgmDriveRepo/releases/download/$version/')) continue;
+
+      final url = Uri.parse('https://github.com').resolve(href).toString();
+      final fileName = Uri.decodeComponent(url.split('?').first.split('/').last);
+      if (fileName.toLowerCase() != _megaVgmDriveRbfName.toLowerCase()) continue;
+
+      return _MegaVgmDriveRelease(
+        version: version,
+        fileName: fileName,
+        rbfUrl: url,
+      );
+    }
+
+    throw Exception('Unable to find $_megaVgmDriveRbfName in the latest MegaVGMDrive release.');
+  }
+
+  Future<List<int>> _downloadBytes(String url) async {
+    final response = await http.get(
+      Uri.parse(url),
+      headers: const {'User-Agent': 'MiSTerCompanionMobile'},
+    ).timeout(const Duration(seconds: 90));
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw Exception('Download failed: HTTP ${response.statusCode}');
+    }
+    return response.bodyBytes;
+  }
+
+  String _quote(String value) {
+    return "'${value.replaceAll("'", "'\"'\"'")}'";
+  }
+
+  String _cleanStatusText(String text) {
+    return text
+        .replaceAll('✓', '')
+        .replaceAll('✗', '')
+        .replaceAll('▲', '')
+        .replaceAll('⚠', '')
+        .trim();
+  }
+
+
+  Future<InstallCenterStatus> _checkRomStatus(InstallCenterItem item) async {
+    final manifest = await _readRomManifest();
+    final installedRoms = manifest['installed_roms'];
+    final entry = installedRoms is Map ? installedRoms[item.id] : null;
+
+    if (entry is! Map) {
+      return const InstallCenterStatus(
+        kind: InstallCenterStatusKind.notInstalled,
+        installed: false,
+        updateAvailable: false,
+        installEnabled: true,
+        uninstallEnabled: false,
+        statusText: 'Not installed',
+      );
+    }
+
+    final installedVersion = (entry['installed_version'] ?? '').toString();
+    final latestVersion = item.version;
+    final updateAvailable = latestVersion.isNotEmpty &&
+        installedVersion.isNotEmpty &&
+        latestVersion != installedVersion;
+
+    return InstallCenterStatus(
+      kind: updateAvailable
+          ? InstallCenterStatusKind.updateAvailable
+          : InstallCenterStatusKind.installed,
+      installed: true,
+      updateAvailable: updateAvailable,
+      installEnabled: updateAvailable,
+      uninstallEnabled: true,
+      statusText: updateAvailable ? 'Update available' : 'Installed',
+      installedVersion: installedVersion,
+      latestVersion: latestVersion,
+      installPath: (entry['install_path'] ?? '').toString(),
+    );
+  }
+
+  Future<Map<String, dynamic>> _readRomManifest() async {
+    try {
+      final result = await connectionService.runCommand(
+        'cat ${_quote(_romManifestPath)} 2>/dev/null',
+      );
+      final text = result.message.trim();
+      if (result.success && text.isNotEmpty) {
+        final data = jsonDecode(text);
+        if (data is Map) {
+          final manifest = Map<String, dynamic>.from(data);
+          manifest['installed_roms'] ??= <String, dynamic>{};
+          return manifest;
+        }
+      }
+    } catch (_) {}
+
+    return <String, dynamic>{
+      'schema_version': 1,
+      'installed_roms': <String, dynamic>{},
+    };
+  }
+
+  Future<void> _writeRomManifest(Map<String, dynamic> manifest) async {
+    manifest['schema_version'] ??= 1;
+    manifest['installed_roms'] ??= <String, dynamic>{};
+
+    final mkdirResult = await connectionService.runCommand(
+      'mkdir -p ${_quote(_romManifestDir)}',
+    );
+    if (!mkdirResult.success) {
+      throw Exception('Could not create ROM manifest folder: ${mkdirResult.message}');
+    }
+
+    final uploadResult = await connectionService.uploadBytesBatch(
+      items: [
+        BatchUploadItem(
+          remotePath: _romManifestPath,
+          bytes: utf8.encode(const JsonEncoder.withIndent('  ').convert(manifest)),
+        ),
+      ],
+    );
+    if (!uploadResult.success) {
+      throw Exception(uploadResult.errors.join('\n'));
+    }
+  }
+
+  Future<StreamedCommandResult> _installRomItem(
+    InstallCenterItem item,
+    void Function(String line) onLogLine, {
+    String? installPath,
+  }) async {
+    try {
+      final download = item.download;
+      final url = (download['url'] ?? '').toString().trim();
+      if (url.isEmpty) {
+        return const StreamedCommandResult(
+          success: false,
+          output: '',
+          error: 'This ROM entry does not have a download URL.',
+        );
+      }
+
+      final downloadType = (download['type'] ?? 'file').toString().toLowerCase();
+      final targetBase = _normalizeMisterRelativePath(
+        installPath ?? item.defaultInstallPath,
+        defaultPath: '/games',
+      );
+
+      onLogLine('Downloading ${item.name}...');
+      final data = await _downloadBytes(url);
+      final uploads = <BatchUploadItem>[];
+      final installedFiles = <String>[];
+
+      if (downloadType == 'archive') {
+        final allowedExts = _romInstallExtensions(download);
+        final archive = ZipDecoder().decodeBytes(data);
+        for (final file in archive.files) {
+          if (!file.isFile) continue;
+          final filename = file.name.split('/').last.split('\\').last.trim();
+          if (filename.isEmpty) continue;
+          final ext = _extensionOf(filename).toLowerCase();
+          if (allowedExts.isNotEmpty && !allowedExts.contains(ext)) continue;
+
+          final remoteRelative = _normalizeMisterRelativePath('$targetBase/$filename');
+          final remotePath = _resolveMisterRelativePath(remoteRelative);
+          uploads.add(BatchUploadItem(
+            remotePath: remotePath,
+            bytes: List<int>.from(file.content as List<int>),
+          ));
+          installedFiles.add(remoteRelative);
+        }
+      } else {
+        final filename = _romDownloadFilename(item, url);
+        final remoteRelative = _normalizeMisterRelativePath('$targetBase/$filename');
+        uploads.add(BatchUploadItem(
+          remotePath: _resolveMisterRelativePath(remoteRelative),
+          bytes: data,
+        ));
+        installedFiles.add(remoteRelative);
+      }
+
+      if (uploads.isEmpty) {
+        return const StreamedCommandResult(
+          success: false,
+          output: '',
+          error: 'No installable ROM files were found in the download.',
+        );
+      }
+
+      onLogLine('Installing ROM files to $targetBase...');
+      final uploadResult = await connectionService.uploadBytesBatch(items: uploads);
+      if (!uploadResult.success) {
+        return StreamedCommandResult(
+          success: false,
+          output: '',
+          error: uploadResult.errors.join('\n'),
+        );
+      }
+
+      final manifest = await _readRomManifest();
+      final installedRoms = Map<String, dynamic>.from(
+        manifest['installed_roms'] is Map ? manifest['installed_roms'] : const {},
+      );
+      installedRoms[item.id] = <String, dynamic>{
+        'id': item.id,
+        'name': item.name,
+        'system': item.system,
+        'installed_version': item.version,
+        'installed_at': DateTime.now().toUtc().toIso8601String(),
+        'install_path': targetBase,
+        'installed_files': installedFiles,
+        'source_catalog_version': item.version,
+      };
+      manifest['installed_roms'] = installedRoms;
+      await _writeRomManifest(manifest);
+
+      for (final file in installedFiles) {
+        onLogLine('Installed $file');
+      }
+      onLogLine('ROM install manifest updated.');
+      return _successResult();
+    } catch (e) {
+      return StreamedCommandResult(
+        success: false,
+        output: '',
+        error: 'Failed to install ROM: $e',
+      );
+    }
+  }
+
+  Future<StreamedCommandResult> _uninstallRomItem(
+    InstallCenterItem item,
+    void Function(String line) onLogLine,
+  ) async {
+    try {
+      final manifest = await _readRomManifest();
+      final installedRoms = Map<String, dynamic>.from(
+        manifest['installed_roms'] is Map ? manifest['installed_roms'] : const {},
+      );
+      final entry = installedRoms[item.id];
+      if (entry is! Map) {
+        onLogLine('This ROM is not tracked as installed.');
+        return _successResult();
+      }
+
+      final files = entry['installed_files'];
+      if (files is List) {
+        for (final value in files) {
+          final relative = _normalizeMisterRelativePath(value.toString());
+          final remotePath = _resolveMisterRelativePath(relative);
+          final result = await connectionService.runCommand('rm -f ${_quote(remotePath)}');
+          if (result.success) {
+            onLogLine('Removed $relative');
+          } else {
+            onLogLine('Could not remove $relative: ${result.message}');
+          }
+        }
+      }
+
+      installedRoms.remove(item.id);
+      manifest['installed_roms'] = installedRoms;
+      await _writeRomManifest(manifest);
+      onLogLine('ROM install manifest updated.');
+      return _successResult();
+    } catch (e) {
+      return StreamedCommandResult(
+        success: false,
+        output: '',
+        error: 'Failed to uninstall ROM: $e',
+      );
+    }
+  }
+
+  Set<String> _romInstallExtensions(Map<String, dynamic> download) {
+    final value = download['install_extensions'];
+    final items = value is List ? value : value is String ? <String>[value] : const <String>[];
+    return items
+        .map((e) => e.toString().toLowerCase().trim())
+        .where((e) => e.startsWith('.'))
+        .toSet();
+  }
+
+  String _romDownloadFilename(InstallCenterItem item, String url) {
+    final explicit = (item.download['filename'] ?? '').toString().trim();
+    if (explicit.isNotEmpty) return explicit;
+    final uriName = Uri.parse(url).pathSegments.isEmpty
+        ? ''
+        : Uri.parse(url).pathSegments.last.trim();
+    if (uriName.isNotEmpty) return uriName;
+    return '${item.id}.rom';
+  }
+
+  String _extensionOf(String filename) {
+    final dot = filename.lastIndexOf('.');
+    if (dot < 0) return '';
+    return filename.substring(dot);
+  }
+
+  String _normalizeMisterRelativePath(String? path, {String defaultPath = '/games'}) {
+    var text = (path ?? '').replaceAll('\\', '/').trim();
+    if (text.isEmpty) text = defaultPath;
+    if (text.startsWith('/media/fat')) {
+      text = text.substring('/media/fat'.length);
+    }
+    if (text.startsWith('/media/usb0')) {
+      text = text.substring('/media/usb0'.length);
+    }
+    while (text.contains('//')) {
+      text = text.replaceAll('//', '/');
+    }
+    if (!text.startsWith('/')) text = '/$text';
+    if (text == '/') text = defaultPath;
+    return text;
+  }
+
+  String _resolveMisterRelativePath(String relativePath) {
+    return '/media/fat${_normalizeMisterRelativePath(relativePath)}';
+  }
+
+
+  Future<StreamedCommandResult> runScriptAction(
+    String handler,
+    String action,
+    void Function(String line) onLogLine,
+  ) async {
+    return switch ((handler, action)) {
+      ('update_all', 'run') => _updateAllActions.run(onLogLine),
+      ('zaparoo', 'enable_service') => _zaparooActions.enableService(onLogLine),
+      ('cifs_mount', 'mount') => _cifsMountActions.mount(onLogLine),
+      ('cifs_mount', 'unmount') => _cifsMountActions.unmount(onLogLine),
+      ('cifs_mount', 'remove_config') => _cifsMountActions.removeConfig(onLogLine),
+      ('dav_browser', 'remove_config') => _davBrowserActions.removeConfig(onLogLine),
+      ('ftp_save_sync', 'enable_service') => _ftpSaveSyncActions.enableService(onLogLine),
+      ('ftp_save_sync', 'disable_service') => _ftpSaveSyncActions.disableService(onLogLine),
+      ('ftp_save_sync', 'remove_config') => _ftpSaveSyncActions.removeConfig(onLogLine),
+      ('syncthing', 'enable_service') => _syncthingActions.enableStartOnBoot(onLogLine),
+      ('syncthing', 'disable_service') => _syncthingActions.disableStartOnBoot(onLogLine),
+      _ => Future.value(_unsupportedResult()),
+    };
+  }
+
+  Future<void> ensureUpdateAllBootstrap() {
+    return _updateAllActions.ensureBootstrap();
+  }
+
+  Future<RaViewerConfig> loadRaViewerConfig() {
+    return _raViewerActions.loadConfig();
+  }
+
+  Future<void> saveRaViewerConfig(RaViewerConfig config) {
+    return _raViewerActions.saveConfig(config);
+  }
+
+  Future<RaCoresConfig> readRaCoresConfig() {
+    return _desktopExtrasActions.readRaCoresConfig();
+  }
+
+  Future<void> writeRaCoresConfig(RaCoresConfig config) {
+    return _desktopExtrasActions.writeRaCoresConfig(config);
+  }
+
+  Future<void> upload3sxAfs(String localPath, void Function(String line) onLogLine) {
+    return _extrasActions.upload3sxAfs(localPath, onLogLine);
+  }
+
+  Future<void> uploadSonicManiaData(String localPath, void Function(String line) onLogLine) {
+    return _desktopExtrasActions.uploadSonicManiaData(localPath, onLogLine);
+  }
+
+  Future<StreamedCommandResult> installWallpaperVariant(
+    InstallCenterItem item,
+    String? variant,
+    void Function(String line) onLogLine,
+  ) {
+    if (item.id == 'ranny_snice_wallpapers' || item.handler == 'ranny_snice_wallpapers') {
+      if (variant == '169') return wallpapersService.installSource(WallpapersService.ranny169, onLogLine);
+      if (variant == '43') return wallpapersService.installSource(WallpapersService.ranny43, onLogLine);
+      return wallpapersService.installSource(WallpapersService.rannyAll, onLogLine);
+    }
+    final source = wallpaperSourceForItem(item);
+    if (source == null) return Future.value(_unsupportedResult());
+    return wallpapersService.installSource(source, onLogLine);
+  }
+
+  StreamedCommandResult _successResult() {
+    return const StreamedCommandResult(success: true, output: '', error: '');
+  }
+
+  StreamedCommandResult _unsupportedResult() {
+    return const StreamedCommandResult(
+      success: false,
+      output: '',
+      error: 'This Install Center action is not available on mobile yet.',
+    );
+  }
+}
+
+class _MegaVgmDriveRelease {
+  final String version;
+  final String fileName;
+  final String rbfUrl;
+
+  const _MegaVgmDriveRelease({
+    required this.version,
+    required this.fileName,
+    required this.rbfUrl,
+  });
+}
+
+const Map<String, dynamic> _fallbackCatalog = {
+  'catalog_version': 'bundled-mobile',
+  'updated': 'bundled',
+  'categories': [
+    {
+      'id': 'scripts',
+      'name': 'Scripts',
+      'description': 'Add extra functionality to your standard MiSTer FPGA setup through useful scripts and utilities.',
+      'sort_order': 10,
+    },
+    {
+      'id': 'cores',
+      'name': 'Cores',
+      'description': 'Custom and alternative cores that add features, improve compatibility, or offer different behavior from the standard MiSTer cores.',
+      'sort_order': 20,
+    },
+    {
+      'id': 'extras',
+      'name': 'Extras',
+      'description': 'MiSTer ARM ports, frontends, and additional tools that expand what your MiSTer setup can do.',
+      'sort_order': 30,
+    },
+    {
+      'id': 'wallpaper_packs',
+      'name': 'Wallpaper Packs',
+      'description': 'MiSTer wallpaper packs for customizing the look of your MiSTer menu.',
+      'sort_order': 50,
+    },
+  ],
+  'items': [
+    {
+      'id': 'update_all',
+      'category': 'scripts',
+      'type': 'script',
+      'handler': 'update_all',
+      'name': 'update_all',
+      'author': 'theypsilon',
+      'description': 'update_all keeps your MiSTer FPGA setup up to date.',
+    },
+    {
+      'id': 'zaparoo',
+      'category': 'scripts',
+      'type': 'script',
+      'handler': 'zaparoo',
+      'name': 'Zaparoo',
+      'author': 'Zaparoo Project',
+      'description': 'Launch MiSTer content using NFC cards, tags, barcodes, or supported readers.',
+    },
+    {
+      'id': 'paprium_megadrive',
+      'category': 'cores',
+      'type': 'core',
+      'handler': 'paprium_megadrive',
+      'name': 'Paprium MegaDrive',
+      'author': 'Pezz82',
+      'description': 'Installs Pezz82’s customized MegaDrive core for running Paprium.',
+    },
+    {
+      'id': 'megavgmdrive',
+      'category': 'cores',
+      'type': 'core',
+      'handler': 'megavgmdrive',
+      'name': 'MegaVGMDrive',
+      'author': 'dai-VGM',
+      'description': 'Installs MegaVGMDrive, a MegaDrive/Genesis VGM playback core for MiSTer.',
+    },
+  ],
+};

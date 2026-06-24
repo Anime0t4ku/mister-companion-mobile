@@ -15,7 +15,7 @@ class MiSTerSettingsScreen extends StatefulWidget {
 }
 
 class _MiSTerSettingsScreenState extends State<MiSTerSettingsScreen> {
-  static const int _tabIndex = 4;
+  static const int _tabIndex = 3;
   static const int _maxReconnectAttempts = 24;
 
   final ConnectionService _connectionService = ConnectionService.instance;

@@ -2,8 +2,14 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../features/scripts/actions/static_wallpaper_actions.dart';
+import '../features/scripts/actions/update_all_actions.dart';
 import '../main.dart';
 import '../services/connection_service.dart';
+import '../services/scripts_service.dart';
+import 'script_task_log_screen.dart';
+import 'static_wallpaper_picker_screen.dart';
+import 'update_all_config_screen.dart';
 
 class DeviceScreen extends StatefulWidget {
   const DeviceScreen({super.key});
@@ -16,6 +22,9 @@ class _DeviceScreenState extends State<DeviceScreen> {
   static const int _tabIndex = 1;
 
   final ConnectionService _connectionService = ConnectionService.instance;
+  late final ScriptsService _scriptsService;
+  late final UpdateAllActions _updateAllActions;
+  late final StaticWallpaperActions _staticWallpaperActions;
 
   StreamSubscription<void>? _connectionStateSubscription;
 
@@ -29,6 +38,11 @@ class _DeviceScreenState extends State<DeviceScreen> {
   String _smbStatusText = 'Unknown';
   bool _smbEnabled = false;
 
+  bool _updateAllInstalled = false;
+  bool _updateAllInitialized = false;
+  bool _staticWallpaperScriptInstalled = false;
+  bool _hasActiveStaticWallpaper = false;
+
   String _nowPlayingText = '';
   bool _showNowPlaying = false;
 
@@ -39,6 +53,16 @@ class _DeviceScreenState extends State<DeviceScreen> {
   @override
   void initState() {
     super.initState();
+
+    _scriptsService = ScriptsService(_connectionService);
+    _updateAllActions = UpdateAllActions(
+      connectionService: _connectionService,
+      scriptsService: _scriptsService,
+    );
+    _staticWallpaperActions = StaticWallpaperActions(
+      connectionService: _connectionService,
+    );
+
     _refreshAllSections();
 
     _connectionStateSubscription = _connectionService.stateChanges.listen((_) {
@@ -85,6 +109,10 @@ class _DeviceScreenState extends State<DeviceScreen> {
     _usbProgress = 0.0;
     _smbStatusText = 'Not connected';
     _smbEnabled = false;
+    _updateAllInstalled = false;
+    _updateAllInitialized = false;
+    _staticWallpaperScriptInstalled = false;
+    _hasActiveStaticWallpaper = false;
     _nowPlayingText = '';
     _showNowPlaying = false;
   }
@@ -118,6 +146,7 @@ class _DeviceScreenState extends State<DeviceScreen> {
 
     await _refreshStorage();
     await _refreshSmbStatus();
+    await _refreshDeviceQuickActions();
     await _refreshNowPlaying();
   }
 
@@ -361,6 +390,230 @@ class _DeviceScreenState extends State<DeviceScreen> {
         _showMessage(result.message);
       }
     });
+  }
+
+
+  Future<void> _refreshDeviceQuickActions() async {
+    final updateAllResult = await _connectionService.runCommand(
+      'test -f /media/fat/Scripts/update_all.sh && echo installed || echo missing',
+    );
+
+    final staticWallpaperResult = await _connectionService.runCommand(
+      'test -f /media/fat/Scripts/static_wallpaper.sh && echo installed || echo missing',
+    );
+
+    final updateAllInitialized = updateAllResult.success &&
+        updateAllResult.message.trim() == 'installed' &&
+        await _scriptsService.isUpdateAllInitialized();
+
+    final hasActiveStaticWallpaper = staticWallpaperResult.success &&
+        staticWallpaperResult.message.trim() == 'installed' &&
+        await _staticWallpaperActions.hasActiveWallpaper();
+
+    if (!mounted) return;
+
+    setState(() {
+      _updateAllInstalled =
+          updateAllResult.success && updateAllResult.message.trim() == 'installed';
+      _updateAllInitialized = updateAllInitialized;
+      _staticWallpaperScriptInstalled = staticWallpaperResult.success &&
+          staticWallpaperResult.message.trim() == 'installed';
+      _hasActiveStaticWallpaper = hasActiveStaticWallpaper;
+    });
+  }
+
+  Future<void> _runTaskScreen({
+    required String title,
+    required String runningLabel,
+    required String completedLabel,
+    required ScriptTaskRunner taskRunner,
+    bool allowReconnectAfterDisconnect = false,
+    String reconnectingLabel = 'Connection lost, trying to reconnect...',
+    String reconnectedLabel = 'MiSTer reconnected.',
+    String reconnectFailedLabel = 'MiSTer did not reconnect automatically.',
+  }) async {
+    if (!_connectionService.isConnected || _isBusy) return;
+
+    setState(() {
+      _isBusy = true;
+    });
+
+    try {
+      final success = await Navigator.of(context).push<bool>(
+            MaterialPageRoute(
+              builder: (_) => ScriptTaskLogScreen(
+                title: title,
+                runningLabel: runningLabel,
+                completedLabel: completedLabel,
+                taskRunner: taskRunner,
+                allowReconnectAfterDisconnect: allowReconnectAfterDisconnect,
+                reconnectingLabel: reconnectingLabel,
+                reconnectedLabel: reconnectedLabel,
+                reconnectFailedLabel: reconnectFailedLabel,
+              ),
+            ),
+          ) ??
+          false;
+
+      if (!mounted) return;
+
+      await _refreshAllSectionsInternal();
+
+      if (!success) {
+        _showMessage('$title finished with errors.');
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isBusy = false;
+        });
+      }
+    }
+  }
+
+  Future<void> _openUpdateAllConfig() async {
+    if (!_connectionService.isConnected || _isBusy || !_updateAllInstalled) {
+      return;
+    }
+
+    setState(() {
+      _isBusy = true;
+    });
+
+    try {
+      try {
+        await _updateAllActions.ensureBootstrap();
+      } catch (e) {
+        _showMessage('Could not prepare update_all configuration files.\n$e');
+        return;
+      }
+
+      if (!mounted) return;
+
+      await Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) => const UpdateAllConfigScreen(),
+        ),
+      );
+
+      if (!mounted) return;
+      await _refreshDeviceQuickActions();
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isBusy = false;
+        });
+      }
+    }
+  }
+
+  Future<void> _runUpdateAll() async {
+    if (!_connectionService.isConnected || _isBusy || !_updateAllInstalled) {
+      return;
+    }
+
+    final proceed =
+            await showDialog<bool>(
+              context: context,
+              builder: (context) => AlertDialog(
+                title: const Text('Run update_all'),
+                content: const Text(
+                  'update_all will run through SSH.\n\n'
+                  'This is different from running it from the MiSTer Scripts menu, where output appears on the TV.\n\n'
+                  'Continue?',
+                ),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.of(context).pop(false),
+                    child: const Text('Cancel'),
+                  ),
+                  FilledButton(
+                    onPressed: () => Navigator.of(context).pop(true),
+                    child: const Text('Run'),
+                  ),
+                ],
+              ),
+            ) ??
+        false;
+
+    if (!proceed) return;
+
+    await _runTaskScreen(
+      title: 'Run update_all',
+      runningLabel: 'Running update_all...',
+      completedLabel: 'update_all finished.',
+      allowReconnectAfterDisconnect: true,
+      reconnectingLabel:
+          'MiSTer may be rebooting after update_all, trying to reconnect...',
+      reconnectedLabel: 'MiSTer reconnected after update_all.',
+      reconnectFailedLabel:
+          'MiSTer did not reconnect automatically after update_all.',
+      taskRunner: _updateAllActions.run,
+    );
+  }
+
+  Future<void> _setStaticWallpaper() async {
+    if (!_connectionService.isConnected || _isBusy) return;
+
+    setState(() {
+      _isBusy = true;
+    });
+
+    try {
+      await Navigator.of(context).push<bool>(
+        MaterialPageRoute(
+          builder: (_) => const StaticWallpaperPickerScreen(),
+        ),
+      );
+
+      if (!mounted) return;
+      await _refreshDeviceQuickActions();
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isBusy = false;
+        });
+      }
+    }
+  }
+
+  Future<void> _removeStaticWallpaper() async {
+    if (!_connectionService.isConnected || _isBusy || !_hasActiveStaticWallpaper) {
+      return;
+    }
+
+    final confirmed =
+            await showDialog<bool>(
+              context: context,
+              builder: (context) => AlertDialog(
+                title: const Text('Remove Static Wallpaper'),
+                content: const Text(
+                  'Remove the current static wallpaper from the MiSTer?',
+                ),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.of(context).pop(false),
+                    child: const Text('Cancel'),
+                  ),
+                  FilledButton(
+                    onPressed: () => Navigator.of(context).pop(true),
+                    child: const Text('Remove'),
+                  ),
+                ],
+              ),
+            ) ??
+        false;
+
+    if (!confirmed) return;
+
+    await _runTaskScreen(
+      title: 'Remove Static Wallpaper',
+      runningLabel: 'Removing static wallpaper...',
+      completedLabel: 'Static wallpaper removal finished.',
+      taskRunner: (onLogLine) => _staticWallpaperActions.removeWallpaper(
+        onLogLine,
+      ),
+    );
   }
 
   Future<void> _rebootMiSTer() async {
@@ -622,6 +875,88 @@ class _DeviceScreenState extends State<DeviceScreen> {
                 subtitle: const Text('Allow file sharing over the network'),
               ),
             ],
+          ),
+        ),
+        const SizedBox(height: 12),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(16.0),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Text(
+                  'Update All',
+                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  _updateAllInstalled
+                      ? (_updateAllInitialized
+                            ? 'update_all is installed and configured.'
+                            : 'update_all is installed. Configuration files will be prepared when opening Configure.')
+                      : 'Install update_all from the Install Center to use these quick actions.',
+                ),
+                const SizedBox(height: 12),
+                FilledButton.icon(
+                  onPressed: _isBusy || !isConnected || !_updateAllInstalled
+                      ? null
+                      : _runUpdateAll,
+                  icon: const Icon(Icons.play_arrow),
+                  label: const Text('Run Update All'),
+                ),
+                const SizedBox(height: 12),
+                OutlinedButton.icon(
+                  onPressed: _isBusy || !isConnected || !_updateAllInstalled
+                      ? null
+                      : _openUpdateAllConfig,
+                  icon: const Icon(Icons.tune),
+                  label: const Text('Configure Update All'),
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 12),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(16.0),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Text(
+                  'Static Wallpaper',
+                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  _staticWallpaperScriptInstalled
+                      ? (_hasActiveStaticWallpaper
+                            ? 'A static wallpaper is currently active.'
+                            : 'No static wallpaper is currently active.')
+                      : 'Install static_wallpaper from the Install Center to use these quick actions.',
+                ),
+                const SizedBox(height: 12),
+                FilledButton.icon(
+                  onPressed:
+                      _isBusy || !isConnected || !_staticWallpaperScriptInstalled
+                          ? null
+                          : _setStaticWallpaper,
+                  icon: const Icon(Icons.wallpaper),
+                  label: const Text('Set Static Wallpaper'),
+                ),
+                const SizedBox(height: 12),
+                OutlinedButton.icon(
+                  onPressed: _isBusy ||
+                          !isConnected ||
+                          !_staticWallpaperScriptInstalled ||
+                          !_hasActiveStaticWallpaper
+                      ? null
+                      : _removeStaticWallpaper,
+                  icon: const Icon(Icons.delete_outline),
+                  label: const Text('Remove Static Wallpaper'),
+                ),
+              ],
+            ),
           ),
         ),
         const SizedBox(height: 12),

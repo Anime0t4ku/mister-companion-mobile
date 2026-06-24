@@ -17,7 +17,7 @@ class ManualReaderScreen extends StatefulWidget {
 }
 
 class _ManualReaderScreenState extends State<ManualReaderScreen> {
-  static const int _tabIndex = 7;
+  static const int _tabIndex = 5;
   final ConnectionService _connectionService = ConnectionService.instance;
   late final ManualsService _manualsService;
   final TextEditingController _searchController = TextEditingController();

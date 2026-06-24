@@ -8,13 +8,11 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'screens/app_settings_screen.dart';
 import 'screens/connection_screen.dart';
 import 'screens/device_screen.dart';
-import 'screens/extras_screen.dart';
+import 'screens/install_center_screen.dart';
 import 'screens/manual_reader_screen.dart';
 import 'screens/mister_settings_screen.dart';
 import 'screens/remote_screen.dart';
 import 'screens/retroachievements_screen.dart';
-import 'screens/scripts_screen.dart';
-import 'screens/wallpapers_screen.dart';
 import 'services/connection_service.dart';
 import 'services/foreground_connection_service.dart';
 
@@ -256,10 +254,8 @@ class _MainNavigationScreenState extends State<MainNavigationScreen>
   static const List<String> _titles = [
     'Connection',
     'Device',
-    'Scripts',
-    'Wallpapers',
+    'Install Center',
     'MiSTer Settings',
-    'Extras',
     'Remote',
     'Manual Reader',
     'RetroAchievements',
@@ -269,10 +265,8 @@ class _MainNavigationScreenState extends State<MainNavigationScreen>
   static const List<_NavItem> _navItems = [
     _NavItem(title: 'Connection', icon: Icons.link),
     _NavItem(title: 'Device', icon: Icons.memory),
-    _NavItem(title: 'Scripts', icon: Icons.terminal),
-    _NavItem(title: 'Wallpapers', icon: Icons.wallpaper),
+    _NavItem(title: 'Install Center', icon: Icons.apps),
     _NavItem(title: 'MiSTer Settings', icon: Icons.tune),
-    _NavItem(title: 'Extras', icon: Icons.extension),
     _NavItem(title: 'Remote', icon: Icons.gamepad),
     _NavItem(title: 'Manual Reader', icon: Icons.menu_book),
     _NavItem(title: 'RetroAchievements', icon: Icons.emoji_events),
@@ -282,10 +276,8 @@ class _MainNavigationScreenState extends State<MainNavigationScreen>
   final List<Widget> _screens = const [
     ConnectionScreen(),
     DeviceScreen(),
-    ScriptsScreen(),
-    WallpapersScreen(),
+    InstallCenterScreen(),
     MiSTerSettingsScreen(),
-    ExtrasScreen(),
     RemoteScreen(),
     ManualReaderScreen(),
     RetroAchievementsScreen(),

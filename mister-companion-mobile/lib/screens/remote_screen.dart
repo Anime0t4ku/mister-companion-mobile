@@ -16,7 +16,7 @@ class RemoteScreen extends StatefulWidget {
 }
 
 class _RemoteScreenState extends State<RemoteScreen> {
-  static const int _tabIndex = 6;
+  static const int _tabIndex = 4;
 
   final ConnectionService _connectionService = ConnectionService.instance;
   late final RemoteService _remoteService;
