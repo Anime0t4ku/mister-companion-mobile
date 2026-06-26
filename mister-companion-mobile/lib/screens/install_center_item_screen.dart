@@ -627,8 +627,14 @@ class _InstallCenterItemScreenState extends State<InstallCenterItemScreen> {
       final handler = item.handler;
       final actions = <ScriptAction>[
         ScriptAction(
-          label: handler == 'update_all' && installed ? 'Run' : installed ? 'Installed' : 'Install',
-          onPressed: disabled || (installed && handler != 'update_all')
+          label: handler == 'update_all' && installed
+              ? 'Run'
+              : updateAvailable
+                  ? 'Update'
+                  : installed
+                      ? 'Installed'
+                      : 'Install',
+          onPressed: disabled || (installed && handler != 'update_all' && !updateAvailable)
               ? null
               : handler == 'update_all' && installed
                   ? () => _runScriptAction(
@@ -641,6 +647,11 @@ class _InstallCenterItemScreenState extends State<InstallCenterItemScreen> {
                   : () => _installOrUpdate(),
           primary: true,
         ),
+        if (widget.installCenterService.supportsItemUpdateCheck(item))
+          ScriptAction(
+            label: 'Check for Updates',
+            onPressed: disabled || !installed ? null : () => _refreshStatus(checkLatest: true),
+          ),
       ];
       if (handler == 'update_all') {
         actions.add(ScriptAction(label: 'Configure', onPressed: disabled || !installed ? null : () => _configureScript()));

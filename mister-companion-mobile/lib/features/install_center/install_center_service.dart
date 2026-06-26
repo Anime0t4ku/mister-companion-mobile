@@ -32,6 +32,27 @@ class InstallCenterService {
   static const String _romManifestDir =
       '/media/fat/Scripts/.config/mister_companion/install_center';
 
+  static const String _scriptRawBaseUrl =
+      'https://raw.githubusercontent.com/Anime0t4ku/0t4ku-mister-scripts/main/Scripts';
+
+  static const Map<String, String> _scriptUpdateFilenames = {
+    'auto_time': 'auto_time.sh',
+    'cd_game_organizer': 'cd_game_organizer.sh',
+    'dav_browser': 'dav_browser.sh',
+    'ftp_save_sync': 'ftp_save_sync.sh',
+    'ra_viewer': 'ra_viewer.sh',
+    'static_wallpaper': 'static_wallpaper.sh',
+    'syncthing': 'syncthing.sh',
+  };
+
+  static bool isSupportedScriptUpdateHandler(String handler) {
+    return handler == 'zaparoo' || _scriptUpdateFilenames.containsKey(handler);
+  }
+
+  bool supportsItemUpdateCheck(InstallCenterItem item) {
+    return item.type == 'script' && isSupportedScriptUpdateHandler(item.handler);
+  }
+
   static const String _megaVgmDriveRepo = 'dai-VGM/MegaVGMDrive';
   static const String _megaVgmDriveRbfName = 'VGM_MD_MiSTer.rbf';
   static const String _megaVgmDriveMglUrl =
@@ -199,7 +220,7 @@ class InstallCenterService {
     }
 
     if (item.type == 'script') {
-      return _checkScriptStatus(item.handler);
+      return _checkScriptStatus(item.handler, checkLatest: checkLatest);
     }
 
     if (item.type == 'wallpaper_pack') {
@@ -213,7 +234,10 @@ class InstallCenterService {
     return _checkExtraStatus(item.handler, checkLatest: checkLatest);
   }
 
-  Future<InstallCenterStatus> _checkScriptStatus(String handler) async {
+  Future<InstallCenterStatus> _checkScriptStatus(
+    String handler, {
+    required bool checkLatest,
+  }) async {
     ScriptDefinition? definition;
     for (final candidate in scriptDefinitions) {
       if (candidate.key == handler) {
@@ -284,17 +308,168 @@ class InstallCenterService {
       }
     }
 
+    var installedVersion = '';
+    var latestVersion = '';
+    var latestError = '';
+    var updateAvailable = false;
+
+    if (installed && checkLatest) {
+      try {
+        final updateStatus = handler == 'zaparoo'
+            ? await _checkZaparooScriptUpdate()
+            : await _checkSupportedScriptUpdate(handler);
+        if (updateStatus != null) {
+          installedVersion = updateStatus.installedVersion;
+          latestVersion = updateStatus.latestVersion;
+          latestError = updateStatus.error;
+          updateAvailable = updateStatus.updateAvailable;
+        }
+      } catch (e) {
+        latestError = e.toString();
+      }
+    }
+
     return InstallCenterStatus(
-      kind: installed
-          ? InstallCenterStatusKind.installed
-          : InstallCenterStatusKind.notInstalled,
+      kind: updateAvailable
+          ? InstallCenterStatusKind.updateAvailable
+          : installed
+              ? InstallCenterStatusKind.installed
+              : InstallCenterStatusKind.notInstalled,
       installed: installed,
-      updateAvailable: false,
-      installEnabled: !installed,
+      updateAvailable: updateAvailable,
+      installEnabled: !installed || updateAvailable,
       uninstallEnabled: installed,
-      statusText: statusText,
+      statusText: updateAvailable ? 'Update available' : statusText,
+      installedVersion: installedVersion,
+      latestVersion: latestVersion,
+      latestError: latestError,
       extra: extra,
     );
+  }
+
+  Future<_ScriptUpdateStatus?> _checkSupportedScriptUpdate(String handler) async {
+    final filename = _scriptUpdateFilenames[handler];
+    if (filename == null || filename.isEmpty) return null;
+
+    final installedText = await _readRemoteText('/media/fat/Scripts/$filename');
+    final installedVersion = _extractShellScriptVersion(installedText);
+    final latestText = await _downloadText('$_scriptRawBaseUrl/$filename');
+    final latestVersion = _extractShellScriptVersion(latestText);
+
+    if (latestVersion.isEmpty) {
+      throw Exception('Could not detect latest version for $filename.');
+    }
+
+    final updateAvailable = installedVersion.isEmpty ||
+        _compareVersions(installedVersion, latestVersion) < 0;
+
+    return _ScriptUpdateStatus(
+      installedVersion: installedVersion,
+      latestVersion: latestVersion,
+      updateAvailable: updateAvailable,
+    );
+  }
+
+  Future<_ScriptUpdateStatus> _checkZaparooScriptUpdate() async {
+    final installedResult = await connectionService.runCommand(
+      '/media/fat/Scripts/zaparoo.sh --version 2>/dev/null || zaparoo.sh --version 2>/dev/null || true',
+    );
+    final installedVersion = _extractVersion(installedResult.message);
+    final latestVersion = await _fetchLatestGitHubReleaseVersion('ZaparooProject/zaparoo-core');
+
+    if (latestVersion.isEmpty) {
+      throw Exception('Could not detect latest Zaparoo version.');
+    }
+
+    final updateAvailable = installedVersion.isEmpty ||
+        _compareVersions(installedVersion, latestVersion) < 0;
+
+    return _ScriptUpdateStatus(
+      installedVersion: installedVersion,
+      latestVersion: latestVersion,
+      updateAvailable: updateAvailable,
+    );
+  }
+
+  Future<String> _readRemoteText(String path) async {
+    final result = await connectionService.runCommand('cat ${_quote(path)} 2>/dev/null');
+    if (!result.success) return '';
+    return result.message;
+  }
+
+  Future<String> _downloadText(String url) async {
+    final response = await http.get(
+      Uri.parse(url),
+      headers: const {'User-Agent': 'MiSTerCompanionMobile'},
+    ).timeout(const Duration(seconds: 20));
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw Exception('Download failed: HTTP ${response.statusCode}');
+    }
+    return response.body;
+  }
+
+  Future<String> _fetchLatestGitHubReleaseVersion(String repo) async {
+    final response = await http.get(
+      Uri.parse('https://api.github.com/repos/$repo/releases/latest'),
+      headers: const {
+        'Accept': 'application/json',
+        'User-Agent': 'MiSTerCompanionMobile',
+      },
+    ).timeout(const Duration(seconds: 20));
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw Exception('GitHub API returned ${response.statusCode}.');
+    }
+    final data = jsonDecode(response.body);
+    if (data is! Map) return '';
+    return _normalizeVersion((data['tag_name'] ?? data['name'] ?? '').toString());
+  }
+
+  String _extractShellScriptVersion(String text) {
+    final patterns = [
+      RegExp(r'''^\s*(?:readonly\s+)?(?:SCRIPT_)?VERSION\s*=\s*["']?([^"'\s#]+)''', multiLine: true),
+      RegExp(r'''^\s*(?:readonly\s+)?APP_VERSION\s*=\s*["']?([^"'\s#]+)''', multiLine: true),
+    ];
+    for (final pattern in patterns) {
+      final match = pattern.firstMatch(text);
+      if (match != null) return _normalizeVersion(match.group(1) ?? '');
+    }
+    return '';
+  }
+
+  String _extractVersion(String text) {
+    final match = RegExp(r'v?\d+(?:\.\d+){1,3}(?:[-+][0-9A-Za-z.-]+)?').firstMatch(text);
+    return _normalizeVersion(match?.group(0) ?? '');
+  }
+
+  String _normalizeVersion(String value) {
+    var version = value.trim();
+    if (version.startsWith('refs/tags/')) version = version.substring('refs/tags/'.length);
+    if (version.startsWith('V')) version = 'v${version.substring(1)}';
+    if (!version.startsWith('v') && RegExp(r'^\d').hasMatch(version)) {
+      version = 'v$version';
+    }
+    return version;
+  }
+
+  int _compareVersions(String left, String right) {
+    final leftParts = _versionParts(left);
+    final rightParts = _versionParts(right);
+    final maxLength = leftParts.length > rightParts.length ? leftParts.length : rightParts.length;
+    for (var index = 0; index < maxLength; index++) {
+      final l = index < leftParts.length ? leftParts[index] : 0;
+      final r = index < rightParts.length ? rightParts[index] : 0;
+      if (l != r) return l.compareTo(r);
+    }
+    return 0;
+  }
+
+  List<int> _versionParts(String version) {
+    final normalized = version.trim().replaceFirst(RegExp(r'^[vV]'), '');
+    final core = normalized.split(RegExp(r'[-+]')).first;
+    return core
+        .split('.')
+        .map((part) => int.tryParse(part.replaceAll(RegExp(r'[^0-9]'), '')) ?? 0)
+        .toList();
   }
 
   Future<InstallCenterStatus> _checkWallpaperStatus(String handler) async {
@@ -1257,6 +1432,20 @@ class InstallCenterService {
       error: 'This Install Center action is not available on mobile yet.',
     );
   }
+}
+
+class _ScriptUpdateStatus {
+  final String installedVersion;
+  final String latestVersion;
+  final bool updateAvailable;
+  final String error;
+
+  const _ScriptUpdateStatus({
+    required this.installedVersion,
+    required this.latestVersion,
+    required this.updateAvailable,
+    this.error = '',
+  });
 }
 
 class _MegaVgmDriveRelease {

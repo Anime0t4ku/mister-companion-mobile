@@ -1199,8 +1199,12 @@ hardcore=0
     final installedVersion = filesInstalled
         ? (await _readRemoteText('/media/fat/Scripts/.config/zaparoo_frontend/version.txt')).trim()
         : '';
-    final updateAvailable = filesInstalled && latestVersion.isNotEmpty && installedVersion != latestVersion;
     final installedButNotEnabled = filesInstalled && !frontendEnabled;
+    final updateAvailable = filesInstalled &&
+        frontendEnabled &&
+        latestVersion.isNotEmpty &&
+        installedVersion.isNotEmpty &&
+        installedVersion != latestVersion;
     return DesktopExtraStatusResult(
       installed: filesInstalled,
       installedVersion: installedVersion,
