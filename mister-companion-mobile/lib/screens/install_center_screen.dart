@@ -92,11 +92,10 @@ class _InstallCenterScreenState extends State<InstallCenterScreen> {
   }
 
   Future<void> _loadCatalogAndStatus({bool forceCatalogRefresh = false}) async {
-    if (_isRefreshing) return;
+    if (_isLoading) return;
 
     setState(() {
       _isLoading = true;
-      _isRefreshing = true;
       _errorText = null;
     });
 
@@ -104,26 +103,22 @@ class _InstallCenterScreenState extends State<InstallCenterScreen> {
       final catalog = await _installCenterService.loadCatalog(
         forceRefresh: forceCatalogRefresh,
       );
-      final statuses = await _installCenterService.checkStatuses(catalog.items);
 
       if (!mounted) return;
       setState(() {
         _catalog = catalog;
-        _statuses = statuses;
         _isLoading = false;
       });
+
+      // Do not block the Install Center UI while MiSTer status checks run.
+      // On iOS these checks can take noticeably longer, especially on first open.
+      _refreshStatuses();
     } catch (e) {
       if (!mounted) return;
       setState(() {
         _errorText = e.toString();
         _isLoading = false;
       });
-    } finally {
-      if (mounted) {
-        setState(() {
-          _isRefreshing = false;
-        });
-      }
     }
   }
 
