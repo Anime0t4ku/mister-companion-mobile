@@ -851,6 +851,28 @@ class RaCoresConfig {
   String get password => values['password'] ?? '';
 }
 
+class RaCoreComponentStatus {
+  final String key;
+  final String title;
+  final bool coreInstalled;
+  final bool mglInstalled;
+  final bool versionKnown;
+  final bool updateAvailable;
+
+  const RaCoreComponentStatus({
+    required this.key,
+    required this.title,
+    required this.coreInstalled,
+    required this.mglInstalled,
+    this.versionKnown = false,
+    this.updateAvailable = false,
+  });
+
+  bool get installed => coreInstalled && mglInstalled;
+  bool get missing => !coreInstalled && !mglInstalled;
+  bool get incomplete => (coreInstalled || mglInstalled) && !installed;
+}
+
 
 
 class Mms2GbCoreRelease {
@@ -1490,26 +1512,72 @@ hardcore=0
     ).hasMatch(normalized);
   }
 
-  Future<bool> _expectedRaCoreFilesPresent() async {
+  Iterable<Map<String, String>> get _raSelectableSources sync* {
     for (final source in _raSources) {
       if (source['key'] == 'main') continue;
-      final title = source['title']!;
-      if (!await _pathExists('/media/fat/_RA_Cores/Cores/$title.rbf')) {
-        return false;
-      }
-      if (!await _pathExists('/media/fat/_RA_Cores/$title.mgl')) {
-        return false;
-      }
+      yield source;
     }
-    return true;
   }
 
-  Future<bool> _isRaCoresFullyInstalled() async {
+  Future<bool> _isRaBaseInstalled() async {
     return await _pathExists('/media/fat/MiSTer_RA') &&
         await _pathExists('/media/fat/retroachievements.cfg') &&
         await _pathExists('/media/fat/achievement.wav') &&
-        await _misterIniHasRaBlock() &&
-        await _expectedRaCoreFilesPresent();
+        await _misterIniHasRaBlock();
+  }
+
+  Future<RaCoreComponentStatus> _raComponentStatus(
+    Map<String, String> source, {
+    Map<String, dynamic>? versionsPayload,
+    bool checkLatest = false,
+  }) async {
+    final key = source['key']!;
+    final title = source['title']!;
+    final coreInstalled = await _pathExists('/media/fat/_RA_Cores/Cores/$title.rbf');
+    final mglInstalled = await _pathExists('/media/fat/_RA_Cores/$title.mgl');
+    var versionKnown = false;
+    var updateAvailable = false;
+
+    if (checkLatest && coreInstalled && mglInstalled) {
+      try {
+        final payload = versionsPayload ?? await _readRaCoreVersionsPayload();
+        final release = await _fetchLatestRelease(source['repo']!);
+        final latestVersion = release['version'] ?? '';
+        final installedVersion = _installedRaCoreVersionFor(payload, key);
+        versionKnown = latestVersion.isNotEmpty;
+        updateAvailable = latestVersion.isNotEmpty && installedVersion != latestVersion;
+      } catch (_) {}
+    }
+
+    return RaCoreComponentStatus(
+      key: key,
+      title: title,
+      coreInstalled: coreInstalled,
+      mglInstalled: mglInstalled,
+      versionKnown: versionKnown,
+      updateAvailable: updateAvailable,
+    );
+  }
+
+  Future<List<RaCoreComponentStatus>> getRaCoreComponentStatuses({
+    bool checkLatest = false,
+  }) async {
+    final versionsPayload = checkLatest ? await _readRaCoreVersionsPayload() : null;
+    final statuses = <RaCoreComponentStatus>[];
+    for (final source in _raSelectableSources) {
+      statuses.add(await _raComponentStatus(
+        source,
+        versionsPayload: versionsPayload,
+        checkLatest: checkLatest,
+      ));
+    }
+    return statuses;
+  }
+
+  Future<bool> _isRaCoresFullyInstalled() async {
+    if (!await _isRaBaseInstalled()) return false;
+    final statuses = await getRaCoreComponentStatuses();
+    return statuses.isNotEmpty && statuses.every((status) => status.installed);
   }
 
   Future<bool> _isRaCoresPartiallyInstalled() async {
@@ -1566,33 +1634,52 @@ hardcore=0
   Future<DesktopExtraStatusResult> getRaCoresStatus({bool checkLatest = true}) async {
     String latestVersion = '';
     String latestError = '';
-    final installed = await _isRaCoresFullyInstalled();
-    final partial = !installed && await _isRaCoresPartiallyInstalled();
-    final configured = (installed || partial) &&
-        (await readRaCoresConfig()).password.trim().isNotEmpty;
-    String installedVersion = '';
-    if (installed || partial) {
-      final versionsText = await _readRemoteText('/media/fat/Scripts/.config/ra_cores/versions.json');
-      installedVersion = versionsText.trim().isEmpty ? 'installed' : 'installed';
+    final baseInstalled = await _isRaBaseInstalled();
+    final partial = await _isRaCoresPartiallyInstalled();
+    final versionsPayload = await _readRaCoreVersionsPayload();
+    final componentStatuses = <RaCoreComponentStatus>[];
+    var updateAvailable = false;
+
+    for (final source in _raSelectableSources) {
+      final status = await _raComponentStatus(
+        source,
+        versionsPayload: versionsPayload,
+        checkLatest: checkLatest,
+      );
+      componentStatuses.add(status);
+      if (status.incomplete) updateAvailable = true;
+      if (status.installed && status.updateAvailable) updateAvailable = true;
     }
 
-    bool updateAvailable = false;
     if (checkLatest) {
       try {
-        final installedVersions = await _readRaCoreVersionsPayload();
-        for (final source in _raSources) {
+        for (final source in _raSelectableSources) {
+          final installed = componentStatuses.any(
+            (status) => status.key == source['key'] && status.installed,
+          );
+          if (!installed) continue;
           final release = await _fetchLatestRelease(source['repo']!);
-          final version = release['version'] ?? '';
-          if (latestVersion.isEmpty) latestVersion = version;
-          if (installed && version.isNotEmpty &&
-              _installedRaCoreVersionFor(installedVersions, source['key']!) != version) {
-            updateAvailable = true;
-          }
+          latestVersion = release['version'] ?? latestVersion;
+          if (latestVersion.isNotEmpty) break;
         }
       } catch (e) {
         latestError = e.toString();
       }
     }
+
+    final installedCount = componentStatuses.where((status) => status.installed).length;
+    final missingCount = componentStatuses.where((status) => status.missing).length;
+    final incompleteCount = componentStatuses.where((status) => status.incomplete).length;
+    final installed = baseInstalled && installedCount > 0;
+    final configured = (installed || partial) &&
+        (await readRaCoresConfig()).password.trim().isNotEmpty;
+    final installedVersion = (installed || partial) ? 'installed' : '';
+    final installEnabled = updateAvailable || !baseInstalled || missingCount > 0;
+    final installLabel = updateAvailable
+        ? 'Update'
+        : baseInstalled && missingCount == 0
+            ? 'Installed'
+            : 'Install';
 
     return DesktopExtraStatusResult(
       installed: installed,
@@ -1602,41 +1689,57 @@ hardcore=0
       updateAvailable: updateAvailable,
       configured: configured,
       dataFilePresent: false,
-      statusText: partial
-          ? '⚠ Files missing'
-          : !installed
-              ? '✗ Not installed'
-              : updateAvailable
-                  ? '▲ Update available'
-                  : configured
-                      ? '✓ Installed, configured'
-                      : '✓ Installed, not configured',
-      installLabel: installed ? (updateAvailable ? 'Update' : 'Installed') : 'Install',
-      installEnabled: !installed || updateAvailable,
-      checkUpdatesEnabled: installed,
+      statusText: updateAvailable
+          ? '▲ Update available'
+          : installed
+              ? configured
+                  ? '✓ Installed, configured'
+                  : '✓ Installed, not configured'
+              : partial
+                  ? '⚠ Files missing'
+                  : '✗ Not installed',
+      installLabel: installLabel,
+      installEnabled: installEnabled,
+      checkUpdatesEnabled: installedCount > 0,
       uploadEnabled: false,
       editConfigEnabled: installed || partial,
-      uninstallEnabled: installed || partial,
+      uninstallEnabled: installedCount > 0 || partial,
     );
   }
 
-  Future<void> installOrUpdateRaCores(void Function(String line) log) async {
+  Future<void> installOrUpdateRaCores(
+    void Function(String line) log, {
+    List<String>? selectedKeys,
+  }) async {
     await _runOrThrow('mkdir -p /media/fat/_RA_Cores /media/fat/_RA_Cores/Cores /media/fat/Scripts/.config/ra_cores', 'Failed to create RetroAchievement Cores folders');
     await _ensureMisterIniExists(log);
 
-    final alreadyInstalled = await _isRaCoresFullyInstalled();
+    final baseInstalled = await _isRaBaseInstalled();
     final existingConfigPresent = await _pathExists('/media/fat/retroachievements.cfg');
     final versionsPayload = await _readRaCoreVersionsPayload();
+    final componentStatuses = await getRaCoreComponentStatuses(checkLatest: true);
     final updatedVersions = Map<String, dynamic>.from(
       (versionsPayload['sources'] as Map<String, dynamic>? ?? <String, dynamic>{}),
     );
     var changedCount = 0;
     var skippedCount = 0;
 
-    if (alreadyInstalled) {
-      log('Checking installed RetroAchievement Cores versions...');
+    final targetKeys = <String>{};
+    if (selectedKeys != null) {
+      targetKeys.addAll(selectedKeys);
     } else {
-      log('First install detected, installing all RetroAchievement Cores files...');
+      for (final status in componentStatuses) {
+        if (status.installed && status.updateAvailable) targetKeys.add(status.key);
+        if (status.incomplete) targetKeys.add(status.key);
+      }
+      if (targetKeys.isEmpty && !baseInstalled) {
+        targetKeys.addAll(_raSelectableSources.map((source) => source['key']!));
+      }
+    }
+
+    if (targetKeys.isEmpty && baseInstalled) {
+      log('RetroAchievement Cores are already up to date.');
+      return;
     }
 
     for (final source in _raSources) {
@@ -1644,13 +1747,17 @@ hardcore=0
       final key = source['key']!;
       final title = source['title']!;
       final kind = source['kind']!;
+      final isMain = key == 'main';
+      final shouldInstall = isMain ? !baseInstalled || selectedKeys == null : targetKeys.contains(key);
+      if (!shouldInstall) continue;
+
       final release = await _fetchLatestRelease(repo);
       final version = release['version'] ?? '';
 
-      if (alreadyInstalled && version.isNotEmpty &&
-          _installedRaCoreVersionFor(versionsPayload, key) == version) {
+      if (!isMain && selectedKeys == null && version.isNotEmpty &&
+          _installedRaCoreVersionFor(versionsPayload, key) == version &&
+          componentStatuses.any((status) => status.key == key && status.installed)) {
         skippedCount += 1;
-        log('$title is already current ($version), skipping.');
         updatedVersions[key] = _raCoreVersionEntry(source, release, version);
         continue;
       }
@@ -1725,12 +1832,12 @@ hardcore=0
       '${const JsonEncoder.withIndent('  ').convert(<String, dynamic>{'sources': updatedVersions})}\n',
     );
 
-    if (changedCount == 0 && alreadyInstalled) {
+    if (changedCount == 0) {
       log('RetroAchievement Cores are already up to date.');
-    } else if (alreadyInstalled) {
+    } else if (selectedKeys == null && baseInstalled) {
       log('RetroAchievement Cores update complete. Updated $changedCount source(s), skipped $skippedCount current source(s).');
     } else {
-      log('RetroAchievement Cores installed successfully.');
+      log('RetroAchievement Cores install complete. Installed $changedCount source(s).');
     }
   }
 
@@ -1842,14 +1949,48 @@ hardcore=0
     log('Added RetroAchievement Cores block to MiSTer.ini');
   }
 
-  Future<void> uninstallRaCores(void Function(String line) log) async {
-    log('Removing RetroAchievement Cores files...');
-    await connectionService.runCommand('rm -rf /media/fat/_RA_Cores /media/fat/_RA\\ Cores /media/fat/Scripts/.config/ra_cores');
-    await connectionService.runCommand('rm -f /media/fat/MiSTer_RA /media/fat/MiSTer_RA.ini /media/fat/achievement.wav');
-    log('Kept /media/fat/retroachievements.cfg');
-    final current = await _readRemoteText('/media/fat/MiSTer.ini');
-    final updated = _removeRaWildcardBlocksFromMisterIni(current);
-    await _writeRemoteText('/media/fat/MiSTer.ini', updated);
+  Future<void> uninstallRaCores(
+    void Function(String line) log, {
+    List<String>? selectedKeys,
+  }) async {
+    final statuses = await getRaCoreComponentStatuses();
+    final installedKeys = statuses.where((status) => status.installed || status.incomplete).map((status) => status.key).toSet();
+    final keysToRemove = selectedKeys == null ? installedKeys : selectedKeys.toSet();
+    final fullUninstall = selectedKeys == null || installedKeys.difference(keysToRemove).isEmpty;
+
+    if (keysToRemove.isNotEmpty) {
+      log('Removing selected RetroAchievement Cores...');
+      for (final source in _raSelectableSources) {
+        final key = source['key']!;
+        if (!keysToRemove.contains(key)) continue;
+        final title = source['title']!;
+        await connectionService.runCommand('rm -f ${_quote('/media/fat/_RA_Cores/Cores/$title.rbf')} ${_quote('/media/fat/_RA_Cores/$title.mgl')}');
+        log('Removed $title RA core');
+      }
+    }
+
+    if (fullUninstall) {
+      log('Removing RetroAchievement Cores main files...');
+      await connectionService.runCommand('rm -rf /media/fat/_RA_Cores /media/fat/_RA\\ Cores /media/fat/Scripts/.config/ra_cores');
+      await connectionService.runCommand('rm -f /media/fat/MiSTer_RA /media/fat/MiSTer_RA.ini /media/fat/achievement.wav');
+      log('Kept /media/fat/retroachievements.cfg');
+      final current = await _readRemoteText('/media/fat/MiSTer.ini');
+      final updated = _removeRaWildcardBlocksFromMisterIni(current);
+      await _writeRemoteText('/media/fat/MiSTer.ini', updated);
+    } else {
+      final versionsPayload = await _readRaCoreVersionsPayload();
+      final updatedVersions = Map<String, dynamic>.from(
+        (versionsPayload['sources'] as Map<String, dynamic>? ?? <String, dynamic>{}),
+      );
+      for (final key in keysToRemove) {
+        updatedVersions.remove(key);
+      }
+      await _writeRemoteText(
+        '/media/fat/Scripts/.config/ra_cores/versions.json',
+        '${const JsonEncoder.withIndent('  ').convert(<String, dynamic>{'sources': updatedVersions})}\n',
+      );
+      log('RetroAchievement Cores uninstall complete.');
+    }
   }
 
   Future<RaCoresConfig> readRaCoresConfig() async {

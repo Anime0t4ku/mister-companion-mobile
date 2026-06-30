@@ -61,14 +61,14 @@ const List<ScriptDefinition> scriptDefinitions = [
     title: 'dav_browser',
     description: 'Install and manage WebDAV browser support.',
     checkCommand:
-        'test -f /media/fat/Scripts/dav_browser.sh && echo installed || echo missing',
+        'test -f /media/fat/Scripts/dav_browser.sh && test -x /media/fat/Scripts/.config/dav_browser/rclone && echo installed || echo missing',
   ),
   ScriptDefinition(
     key: 'ftp_save_sync',
     title: 'ftp_save_sync',
     description: 'Install and manage FTP save sync support.',
     checkCommand:
-        'test -f /media/fat/Scripts/ftp_save_sync.sh && echo installed || echo missing',
+        'test -f /media/fat/Scripts/ftp_save_sync.sh && test -x /media/fat/Scripts/.config/ftp_save_sync/rclone && test -x /media/fat/Scripts/.config/ftp_save_sync/ftp_save_sync_daemon.sh && echo installed || echo missing',
   ),
   ScriptDefinition(
     key: 'syncthing',
@@ -76,7 +76,7 @@ const List<ScriptDefinition> scriptDefinitions = [
     description:
         'Install and manage Syncthing for peer-to-peer file synchronization.',
     checkCommand:
-        'test -f /media/fat/Scripts/syncthing.sh && test -x /media/fat/Scripts/.config/syncthing/bin/syncthing && echo installed || echo missing',
+        'test -f /media/fat/Scripts/syncthing.sh && test -x /media/fat/Scripts/.config/syncthing/bin/syncthing && test -x /media/fat/Scripts/.config/syncthing/syncthing_service.sh && echo installed || echo missing',
   ),
   ScriptDefinition(
     key: 'ra_viewer',

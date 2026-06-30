@@ -265,8 +265,17 @@ class InstallCenterService {
         statusText = enabled ? 'Installed, service enabled' : 'Installed, service disabled';
       } else if (handler == 'cifs_mount') {
         final configured = await _cifsMountActions.isConfigured();
+        final umountInstalled = await _cifsMountActions.isUmountInstalled();
+        final needsCommon = await _cifsMountActions.installedMountNeedsCommon();
+        final commonInstalled = await _cifsMountActions.isCommonInstalled();
+        final missingRequiredHelper = !umountInstalled || (needsCommon && !commonInstalled);
         extra['configured'] = configured;
-        statusText = configured ? 'Installed, configured' : 'Installed, not configured';
+        extra['missing_required_helper'] = missingRequiredHelper;
+        statusText = missingRequiredHelper
+            ? 'Installed, helper missing'
+            : configured
+                ? 'Installed, configured'
+                : 'Installed, not configured';
       } else if (handler == 'dav_browser') {
         final configured = await _davBrowserActions.isConfigured();
         extra['configured'] = configured;
@@ -313,6 +322,10 @@ class InstallCenterService {
     var latestError = '';
     var updateAvailable = false;
 
+    if (installed && handler == 'cifs_mount' && extra['missing_required_helper'] == true) {
+      updateAvailable = true;
+    }
+
     if (installed && checkLatest) {
       try {
         final updateStatus = handler == 'zaparoo'
@@ -322,7 +335,7 @@ class InstallCenterService {
           installedVersion = updateStatus.installedVersion;
           latestVersion = updateStatus.latestVersion;
           latestError = updateStatus.error;
-          updateAvailable = updateStatus.updateAvailable;
+          updateAvailable = updateAvailable || updateStatus.updateAvailable;
         }
       } catch (e) {
         latestError = e.toString();
@@ -643,6 +656,36 @@ class InstallCenterService {
       latestError: latestError,
       extra: extra,
     );
+  }
+
+  Future<List<RaCoreComponentStatus>> getRaCoreComponentStatuses({
+    bool checkLatest = false,
+  }) {
+    return _desktopExtrasActions.getRaCoreComponentStatuses(
+      checkLatest: checkLatest,
+    );
+  }
+
+  Future<StreamedCommandResult> installSelectedRaCores(
+    List<String> selectedKeys,
+    void Function(String line) onLogLine,
+  ) async {
+    await _desktopExtrasActions.installOrUpdateRaCores(
+      onLogLine,
+      selectedKeys: selectedKeys,
+    );
+    return _successResult();
+  }
+
+  Future<StreamedCommandResult> uninstallSelectedRaCores(
+    List<String> selectedKeys,
+    void Function(String line) onLogLine,
+  ) async {
+    await _desktopExtrasActions.uninstallRaCores(
+      onLogLine,
+      selectedKeys: selectedKeys,
+    );
+    return _successResult();
   }
 
   Future<StreamedCommandResult> installOrUpdate(

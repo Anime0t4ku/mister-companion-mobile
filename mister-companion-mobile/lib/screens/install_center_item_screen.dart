@@ -81,6 +81,20 @@ class _InstallCenterItemScreenState extends State<InstallCenterItemScreen> {
 
     final status = _status;
     final isUpdate = status?.updateAvailable == true;
+    List<String>? selectedRaCoreKeys;
+
+    if (widget.item.handler == 'retroachievement_cores' && !isUpdate) {
+      final statuses = await widget.installCenterService.getRaCoreComponentStatuses();
+      final missing = statuses.where((status) => status.missing).toList();
+      selectedRaCoreKeys = await _selectRaCores(
+        title: 'RetroAchievements Cores',
+        actionLabel: 'Install Selected',
+        components: missing,
+        initiallySelected: missing.map((status) => status.key).toSet(),
+      );
+      if (selectedRaCoreKeys == null || selectedRaCoreKeys.isEmpty) return;
+    }
+
     final labels = _installLabels(isUpdate: isUpdate, wallpaperVariant: wallpaperVariant);
 
     await _runTaskScreen(
@@ -95,6 +109,12 @@ class _InstallCenterItemScreenState extends State<InstallCenterItemScreen> {
             onLogLine,
           );
         }
+        if (widget.item.handler == 'retroachievement_cores' && selectedRaCoreKeys != null) {
+          return widget.installCenterService.installSelectedRaCores(
+            selectedRaCoreKeys!,
+            onLogLine,
+          );
+        }
         return widget.installCenterService.installOrUpdate(
           widget.item,
           onLogLine,
@@ -106,8 +126,27 @@ class _InstallCenterItemScreenState extends State<InstallCenterItemScreen> {
 
   Future<void> _uninstall() async {
     if (!widget.connectionService.isConnected || _isBusy) return;
-    final confirmed = await _confirmUninstall();
-    if (!confirmed) return;
+
+    List<String>? selectedRaCoreKeys;
+    if (widget.item.handler == 'retroachievement_cores') {
+      final statuses = await widget.installCenterService.getRaCoreComponentStatuses();
+      final installed = statuses.where((status) => status.installed || status.incomplete).toList();
+      if (installed.isEmpty) {
+        final confirmed = await _confirmUninstall();
+        if (!confirmed) return;
+      } else {
+        selectedRaCoreKeys = await _selectRaCores(
+          title: 'RetroAchievements Cores',
+          actionLabel: 'Uninstall Selected',
+          components: installed,
+          initiallySelected: installed.map((status) => status.key).toSet(),
+        );
+        if (selectedRaCoreKeys == null || selectedRaCoreKeys.isEmpty) return;
+      }
+    } else {
+      final confirmed = await _confirmUninstall();
+      if (!confirmed) return;
+    }
 
     final labels = _uninstallLabels();
     await _runTaskScreen(
@@ -115,6 +154,12 @@ class _InstallCenterItemScreenState extends State<InstallCenterItemScreen> {
       runningLabel: labels.running,
       completedLabel: labels.completed,
       taskRunner: (onLogLine) {
+        if (widget.item.handler == 'retroachievement_cores' && selectedRaCoreKeys != null) {
+          return widget.installCenterService.uninstallSelectedRaCores(
+            selectedRaCoreKeys!,
+            onLogLine,
+          );
+        }
         return widget.installCenterService.uninstall(widget.item, onLogLine);
       },
     );
@@ -459,6 +504,91 @@ class _InstallCenterItemScreenState extends State<InstallCenterItemScreen> {
         ) ??
         false;
   }
+
+  Future<List<String>?> _selectRaCores({
+    required String title,
+    required String actionLabel,
+    required List<RaCoreComponentStatus> components,
+    required Set<String> initiallySelected,
+  }) async {
+    if (components.isEmpty) {
+      _showMessage('No cores available.');
+      return null;
+    }
+
+    final selected = Set<String>.from(initiallySelected);
+    return showDialog<List<String>>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: Text(title),
+          content: SizedBox(
+            width: double.maxFinite,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    TextButton(
+                      onPressed: () => setDialogState(() {
+                        selected
+                          ..clear()
+                          ..addAll(components.map((component) => component.key));
+                      }),
+                      child: const Text('Select All'),
+                    ),
+                    const SizedBox(width: 8),
+                    TextButton(
+                      onPressed: () => setDialogState(selected.clear),
+                      child: const Text('Select None'),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Flexible(
+                  child: SingleChildScrollView(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        for (final component in components)
+                          CheckboxListTile(
+                            value: selected.contains(component.key),
+                            onChanged: (value) => setDialogState(() {
+                              if (value == true) {
+                                selected.add(component.key);
+                              } else {
+                                selected.remove(component.key);
+                              }
+                            }),
+                            title: Text(component.title),
+                            controlAffinity: ListTileControlAffinity.leading,
+                            contentPadding: EdgeInsets.zero,
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: selected.isEmpty
+                  ? null
+                  : () => Navigator.of(context).pop(selected.toList()),
+              child: Text(actionLabel),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
 
   void _showMessage(String message) {
     if (!mounted) return;
