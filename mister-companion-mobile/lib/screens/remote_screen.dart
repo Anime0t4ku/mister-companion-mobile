@@ -571,6 +571,11 @@ class _RemoteScreenState extends State<RemoteScreen> {
 
     return Scaffold(
       appBar: AppBar(
+        leading: IconButton(
+          tooltip: 'Show menu',
+          onPressed: TabActions.toggleMenu,
+          icon: const Icon(Icons.chevron_right),
+        ),
         title: const Text('Remote'),
         actions: [
           IconButton(

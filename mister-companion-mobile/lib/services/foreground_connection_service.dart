@@ -171,7 +171,7 @@ class ForegroundConnectionService {
   bool _initialized = false;
 
   Future<void> initialize() async {
-    if (_initialized || !Platform.isAndroid) return;
+    if (_initialized || !(Platform.isAndroid || Platform.isIOS)) return;
 
     FlutterForegroundTask.init(
       androidNotificationOptions: AndroidNotificationOptions(
@@ -198,6 +198,7 @@ class ForegroundConnectionService {
   }
 
   Future<bool> requestNotificationPermission() async {
+    if (Platform.isIOS) return true;
     if (!Platform.isAndroid) return false;
 
     final current = await FlutterForegroundTask.checkNotificationPermission();
@@ -214,7 +215,7 @@ class ForegroundConnectionService {
     required String username,
     required String password,
   }) async {
-    if (!Platform.isAndroid) return;
+    if (!Platform.isAndroid && !Platform.isIOS) return;
 
     final enabled =
         await AppSettingsService.instance.getKeepConnectionActive();
@@ -225,7 +226,9 @@ class ForegroundConnectionService {
     if (!await FlutterForegroundTask.isRunningService) {
       await FlutterForegroundTask.startService(
         serviceId: 45210,
-        serviceTypes: const [ForegroundServiceTypes.connectedDevice],
+        serviceTypes: Platform.isAndroid
+            ? const [ForegroundServiceTypes.connectedDevice]
+            : null,
         notificationTitle: 'MiSTer Companion',
         notificationText: 'Connecting to $name',
         callback: foregroundConnectionCallback,
@@ -242,7 +245,7 @@ class ForegroundConnectionService {
   }
 
   Future<void> showTaskStatus(String status) async {
-    if (!Platform.isAndroid) return;
+    if (!Platform.isAndroid && !Platform.isIOS) return;
     if (!await FlutterForegroundTask.isRunningService) return;
 
     await FlutterForegroundTask.updateService(
@@ -252,7 +255,7 @@ class ForegroundConnectionService {
   }
 
   Future<void> restoreConnectedStatus({required String name}) async {
-    if (!Platform.isAndroid) return;
+    if (!Platform.isAndroid && !Platform.isIOS) return;
     if (!await FlutterForegroundTask.isRunningService) return;
 
     await FlutterForegroundTask.updateService(
@@ -262,7 +265,7 @@ class ForegroundConnectionService {
   }
 
   Future<void> stop() async {
-    if (!Platform.isAndroid) return;
+    if (!Platform.isAndroid && !Platform.isIOS) return;
     if (!await FlutterForegroundTask.isRunningService) return;
 
     FlutterForegroundTask.sendDataToTask({'action': 'disconnect'});

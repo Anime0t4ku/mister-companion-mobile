@@ -31,6 +31,7 @@ class TabActivation {
 class TabActions {
   static Future<void> Function(ThemeMode mode)? setThemeMode;
   static ThemeMode Function()? getThemeMode;
+  static VoidCallback? toggleMenu;
 }
 
 class MiSTerCompanionApp extends StatefulWidget {
@@ -292,10 +293,16 @@ class _MainNavigationScreenState extends State<MainNavigationScreen>
   ThemeMode get _themeMode =>
       TabActions.getThemeMode?.call() ?? ThemeMode.system;
 
+  bool get _currentScreenOwnsAppBar =>
+      _titles[_selectedIndex] == 'Install Center' ||
+      _titles[_selectedIndex] == 'Remote';
+
   @override
   void initState() {
     super.initState();
     TabActivation.selectedIndex.value = _selectedIndex;
+
+    TabActions.toggleMenu = _toggleMenu;
 
     _menuController = AnimationController(
       vsync: this,
@@ -317,6 +324,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen>
 
   @override
   void dispose() {
+    TabActions.toggleMenu = null;
     _menuController.dispose();
     super.dispose();
   }
@@ -639,6 +647,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen>
     final theme = Theme.of(context);
     final menuLeft = -_menuWidth + (_menuWidth * _menuController.value);
     final backdropOpacity = (_backdropAnimation?.value ?? 0) * 0.18;
+    final hideGlobalAppBar = _currentScreenOwnsAppBar;
 
     return PopScope(
       canPop: _selectedIndex == 0 && !_isMenuVisible,
@@ -650,21 +659,23 @@ class _MainNavigationScreenState extends State<MainNavigationScreen>
         _goToHomeTab();
       },
       child: Scaffold(
-        appBar: AppBar(
-          backgroundColor: theme.colorScheme.primary,
-          foregroundColor: Colors.white,
-          leading: _isMenuFullyOpen
-              ? null
-              : IconButton(
-                  tooltip: 'Show menu',
-                  onPressed: _toggleMenu,
-                  icon: const Icon(
-                    Icons.chevron_right,
-                    color: Colors.white,
-                  ),
-                ),
-          title: Text(_titles[_selectedIndex]),
-        ),
+        appBar: hideGlobalAppBar
+            ? null
+            : AppBar(
+                backgroundColor: theme.colorScheme.primary,
+                foregroundColor: Colors.white,
+                leading: _isMenuFullyOpen
+                    ? null
+                    : IconButton(
+                        tooltip: 'Show menu',
+                        onPressed: _toggleMenu,
+                        icon: const Icon(
+                          Icons.chevron_right,
+                          color: Colors.white,
+                        ),
+                      ),
+                title: Text(_titles[_selectedIndex]),
+              ),
         body: SafeArea(
           top: false,
           left: false,

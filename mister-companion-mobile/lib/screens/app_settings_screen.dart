@@ -154,7 +154,7 @@ class _AppSettingsScreenState extends State<AppSettingsScreen> {
         Card(
           child: SwitchListTile(
             value: _keepConnectionActive,
-            onChanged: !Platform.isAndroid || _changing
+            onChanged: !(Platform.isAndroid || Platform.isIOS) || _changing
                 ? null
                 : _setKeepConnectionActive,
             title: Text(
@@ -163,17 +163,26 @@ class _AppSettingsScreenState extends State<AppSettingsScreen> {
             ),
             subtitle: Text(
               isConnected
-                  ? 'Keeps an SSH connection active while MiSTer Companion is in the background. Android displays a persistent connection notification while enabled and connected.'
-                  : 'The setting can be changed while disconnected. The foreground connection service will start the next time a MiSTer connection is active.',
+                  ? Platform.isIOS
+                      ? 'Keeps the SSH session alive for as long as iOS allows after MiSTer Companion goes to the background. iOS may still suspend the app after a short time.'
+                      : 'Keeps an SSH connection active while MiSTer Companion is in the background. Android displays a persistent connection notification while enabled and connected.'
+                  : 'The setting can be changed while disconnected. The background connection service will start the next time a MiSTer connection is active.',
             ),
             secondary: const Icon(Icons.sync_lock),
           ),
         ),
-        if (!Platform.isAndroid)
+        if (Platform.isIOS)
           const Padding(
             padding: EdgeInsets.only(top: 12),
             child: Text(
-              'Background connection service is currently available on Android only.',
+              'iOS support is limited by Apple background execution rules. It can keep the connection alive briefly in the background, but iOS may suspend it after a short time.',
+            ),
+          )
+        else if (!Platform.isAndroid)
+          const Padding(
+            padding: EdgeInsets.only(top: 12),
+            child: Text(
+              'Background connection service is currently available on Android and iOS only.',
             ),
           ),
       ],

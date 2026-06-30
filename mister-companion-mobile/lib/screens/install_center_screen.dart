@@ -39,7 +39,7 @@ class _InstallCenterScreenState extends State<InstallCenterScreen> {
   InstallCenterCatalog? _catalog;
   Map<String, InstallCenterStatus> _statuses = const {};
 
-  bool _isLoading = true;
+  bool _isLoading = false;
   bool _isRefreshing = false;
   String _selectedCategory = 'all';
   String _searchText = '';
@@ -253,6 +253,11 @@ class _InstallCenterScreenState extends State<InstallCenterScreen> {
 
     return Scaffold(
       appBar: AppBar(
+        leading: IconButton(
+          tooltip: 'Show menu',
+          onPressed: TabActions.toggleMenu,
+          icon: const Icon(Icons.chevron_right),
+        ),
         title: const Text('Install Center'),
         actions: [
           IconButton(
@@ -278,8 +283,8 @@ class _InstallCenterScreenState extends State<InstallCenterScreen> {
                   child: ListView(
                     padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
                     children: [
-                      if (!_connectionService.isConnected)
-                        _buildConnectionNotice(context),
+                      _buildConnectionStatus(context),
+                      const SizedBox(height: 12),
                       if (_errorText != null) _buildInlineError(context),
                       _buildSearchField(),
                       const SizedBox(height: 12),
@@ -330,13 +335,30 @@ class _InstallCenterScreenState extends State<InstallCenterScreen> {
     );
   }
 
-  Widget _buildConnectionNotice(BuildContext context) {
+  Widget _buildConnectionStatus(BuildContext context) {
+    final theme = Theme.of(context);
+    final isConnected = _connectionService.isConnected;
+    final connectedName =
+        _connectionService.connectedName ?? _connectionService.connectedHost;
+
     return Card(
+      margin: EdgeInsets.zero,
       child: ListTile(
-        leading: const Icon(Icons.link_off),
-        title: const Text('No MiSTer connected'),
-        subtitle: const Text('Catalog browsing works, but install actions need an active connection.'),
-        textColor: Theme.of(context).colorScheme.onSurface,
+        leading: Icon(isConnected ? Icons.link : Icons.link_off),
+        title: const Text('Install Center Status'),
+        subtitle: Text(
+          isConnected
+              ? 'Connected to ${connectedName ?? 'device'}'
+              : 'No active MiSTer connection',
+        ),
+        trailing: Chip(
+          label: Text(
+            isConnected ? 'Connected' : 'Disconnected',
+            style: const TextStyle(color: Colors.white),
+          ),
+          backgroundColor:
+              isConnected ? Colors.green : theme.colorScheme.primary,
+        ),
       ),
     );
   }
@@ -383,86 +405,78 @@ class _InstallCenterScreenState extends State<InstallCenterScreen> {
       ...catalog.categories,
     ];
 
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final isNarrow = constraints.maxWidth < 390;
-        final children = [
-          Expanded(
-            child: DropdownButtonFormField<String>(
-              value: _selectedCategory,
-              isExpanded: true,
-              decoration: const InputDecoration(
-                labelText: 'Type',
-                border: OutlineInputBorder(),
-                isDense: true,
-              ),
-              items: categories
-                  .map(
-                    (category) => DropdownMenuItem(
-                      value: category.id,
-                      child: Text(category.name, overflow: TextOverflow.ellipsis),
-                    ),
-                  )
-                  .toList(),
-              onChanged: (value) {
-                if (value == null) return;
-                setState(() {
-                  _selectedCategory = value;
-                });
-              },
+    final categoryDropdown = DropdownButtonFormField<String>(
+      value: _selectedCategory,
+      isExpanded: true,
+      decoration: const InputDecoration(
+        labelText: 'Type',
+        border: OutlineInputBorder(),
+        isDense: true,
+      ),
+      items: categories
+          .map(
+            (category) => DropdownMenuItem(
+              value: category.id,
+              child: Text(category.name, overflow: TextOverflow.ellipsis),
             ),
-          ),
-          SizedBox(width: isNarrow ? 0 : 8, height: isNarrow ? 8 : 0),
-          Expanded(
-            child: DropdownButtonFormField<_InstallCenterSortMode>(
-              value: _sortMode,
-              isExpanded: true,
-              decoration: const InputDecoration(
-                labelText: 'Sort',
-                border: OutlineInputBorder(),
-                isDense: true,
-              ),
-              items: const [
-                DropdownMenuItem(
-                  value: _InstallCenterSortMode.nameAz,
-                  child: Text('Name A-Z'),
-                ),
-                DropdownMenuItem(
-                  value: _InstallCenterSortMode.nameZa,
-                  child: Text('Name Z-A'),
-                ),
-                DropdownMenuItem(
-                  value: _InstallCenterSortMode.releaseNewest,
-                  child: Text('Release newest'),
-                ),
-                DropdownMenuItem(
-                  value: _InstallCenterSortMode.releaseOldest,
-                  child: Text('Release oldest'),
-                ),
-                DropdownMenuItem(
-                  value: _InstallCenterSortMode.dateAddedNewest,
-                  child: Text('Date added newest'),
-                ),
-                DropdownMenuItem(
-                  value: _InstallCenterSortMode.dateAddedOldest,
-                  child: Text('Date added oldest'),
-                ),
-              ],
-              onChanged: (value) {
-                if (value == null) return;
-                setState(() {
-                  _sortMode = value;
-                });
-              },
-            ),
-          ),
-        ];
-
-        if (isNarrow) {
-          return Column(children: children);
-        }
-        return Row(children: children);
+          )
+          .toList(),
+      onChanged: (value) {
+        if (value == null) return;
+        setState(() {
+          _selectedCategory = value;
+        });
       },
+    );
+
+    final sortDropdown = DropdownButtonFormField<_InstallCenterSortMode>(
+      value: _sortMode,
+      isExpanded: true,
+      decoration: const InputDecoration(
+        labelText: 'Sort',
+        border: OutlineInputBorder(),
+        isDense: true,
+      ),
+      items: const [
+        DropdownMenuItem(
+          value: _InstallCenterSortMode.nameAz,
+          child: Text('Name A-Z', overflow: TextOverflow.ellipsis),
+        ),
+        DropdownMenuItem(
+          value: _InstallCenterSortMode.nameZa,
+          child: Text('Name Z-A', overflow: TextOverflow.ellipsis),
+        ),
+        DropdownMenuItem(
+          value: _InstallCenterSortMode.releaseNewest,
+          child: Text('Release newest', overflow: TextOverflow.ellipsis),
+        ),
+        DropdownMenuItem(
+          value: _InstallCenterSortMode.releaseOldest,
+          child: Text('Release oldest', overflow: TextOverflow.ellipsis),
+        ),
+        DropdownMenuItem(
+          value: _InstallCenterSortMode.dateAddedNewest,
+          child: Text('Date added newest', overflow: TextOverflow.ellipsis),
+        ),
+        DropdownMenuItem(
+          value: _InstallCenterSortMode.dateAddedOldest,
+          child: Text('Date added oldest', overflow: TextOverflow.ellipsis),
+        ),
+      ],
+      onChanged: (value) {
+        if (value == null) return;
+        setState(() {
+          _sortMode = value;
+        });
+      },
+    );
+
+    return Row(
+      children: [
+        Expanded(child: categoryDropdown),
+        const SizedBox(width: 8),
+        Expanded(child: sortDropdown),
+      ],
     );
   }
 }
