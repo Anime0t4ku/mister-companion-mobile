@@ -608,6 +608,40 @@ class _RemoteScreenState extends State<RemoteScreen> {
 }
 
 
+class _RemoteOrientationGate extends StatelessWidget {
+  const _RemoteOrientationGate({
+    required this.builder,
+  });
+
+  final Widget Function(BuildContext context, BoxConstraints constraints) builder;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: SafeArea(
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final readyForLandscape =
+                constraints.maxWidth > constraints.maxHeight &&
+                constraints.maxWidth >= 520 &&
+                constraints.maxHeight >= 240;
+
+            if (!readyForLandscape) {
+              return const ColoredBox(
+                color: Colors.black,
+                child: Center(child: CircularProgressIndicator()),
+              );
+            }
+
+            return builder(context, constraints);
+          },
+        ),
+      ),
+    );
+  }
+}
+
+
 class _RemoteFullscreenControllerScreen extends StatefulWidget {
   const _RemoteFullscreenControllerScreen({
     required this.remoteReady,
@@ -794,45 +828,41 @@ class _RemoteFullscreenControllerScreenState
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      body: SafeArea(
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            final shortest = constraints.biggest.shortestSide;
-            final buttonSize = shortest < 360 ? 52.0 : 64.0;
-            final centerGap = shortest < 360 ? 44.0 : 64.0;
-            final gap = shortest < 360 ? 6.0 : 10.0;
-            final systemWidth = shortest < 360 ? 82.0 : 96.0;
-            final systemHeight = shortest < 360 ? 44.0 : 52.0;
+    return _RemoteOrientationGate(
+      builder: (context, constraints) {
+        final shortest = constraints.biggest.shortestSide;
+        final buttonSize = shortest < 360 ? 52.0 : 64.0;
+        final centerGap = shortest < 360 ? 44.0 : 64.0;
+        final gap = shortest < 360 ? 6.0 : 10.0;
+        final systemWidth = shortest < 360 ? 82.0 : 96.0;
+        final systemHeight = shortest < 360 ? 44.0 : 52.0;
 
-            return Stack(
-              children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 52, 16, 16),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                    crossAxisAlignment: CrossAxisAlignment.center,
-                    children: [
-                      _dpad(buttonSize, centerGap, gap),
-                      _systemButtons(systemWidth, systemHeight, gap),
-                      _faceButtons(buttonSize, centerGap, gap),
-                    ],
-                  ),
-                ),
-                Positioned(
-                  top: 8,
-                  left: 8,
-                  child: FilledButton.icon(
-                    onPressed: () => Navigator.of(context).pop(),
-                    icon: const Icon(Icons.fullscreen_exit),
-                    label: const Text('Exit'),
-                  ),
-                ),
-              ],
-            );
-          },
-        ),
-      ),
+        return Stack(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 52, 16, 16),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  _dpad(buttonSize, centerGap, gap),
+                  _systemButtons(systemWidth, systemHeight, gap),
+                  _faceButtons(buttonSize, centerGap, gap),
+                ],
+              ),
+            ),
+            Positioned(
+              top: 8,
+              left: 8,
+              child: FilledButton.icon(
+                onPressed: () => Navigator.of(context).pop(),
+                icon: const Icon(Icons.fullscreen_exit),
+                label: const Text('Exit'),
+              ),
+            ),
+          ],
+        );
+      },
     );
   }
 }
@@ -1150,108 +1180,106 @@ class _RemoteFullscreenKeyboardScreenState
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      body: SafeArea(
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            final compact = constraints.maxHeight < 390;
-            final rowSpacing = compact ? 4.0 : 6.0;
-            final keySpacing = compact ? 3.0 : 5.0;
-            final topBarHeight = compact ? 38.0 : 44.0;
-            final keyboardHeight = constraints.maxHeight - topBarHeight - 24;
-            final keyHeight =
-                (keyboardHeight - (rowSpacing * (_rows.length - 1))) /
-                _rows.length;
-            final fontSize = compact ? 11.0 : 13.0;
+    return _RemoteOrientationGate(
+      builder: (context, constraints) {
+        final compact = constraints.maxHeight < 390;
+        final rowSpacing = compact ? 4.0 : 6.0;
+        final keySpacing = compact ? 3.0 : 5.0;
+        final topBarHeight = compact ? 38.0 : 44.0;
+        final keyboardHeight = constraints.maxHeight - topBarHeight - 24;
+        final keyHeight =
+            (keyboardHeight - (rowSpacing * (_rows.length - 1))) /
+            _rows.length;
+        final fontSize = compact ? 11.0 : 13.0;
 
-            return Padding(
-              padding: const EdgeInsets.all(8),
-              child: Column(
-                children: [
-                  SizedBox(
-                    height: topBarHeight,
-                    child: Row(
-                      children: [
-                        FilledButton.icon(
-                          onPressed: () => Navigator.of(context).pop(),
-                          icon: const Icon(Icons.fullscreen_exit),
-                          label: const Text('Exit'),
-                        ),
-                        const SizedBox(width: 12),
-                        const Expanded(
-                          child: Text(
-                            'Virtual Keyboard',
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                              fontSize: 18,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        SizedBox(
-                          width: 92,
-                          child: Text(
-                            _activeModifiers.isEmpty
-                                ? ''
-                                : 'Modifiers: ${_activeModifiers.length}',
-                            textAlign: TextAlign.end,
-                          ),
-                        ),
-                      ],
+        return Padding(
+          padding: const EdgeInsets.all(8),
+          child: Column(
+            children: [
+              SizedBox(
+                height: topBarHeight,
+                child: Row(
+                  children: [
+                    FilledButton.icon(
+                      onPressed: () => Navigator.of(context).pop(),
+                      icon: const Icon(Icons.fullscreen_exit),
+                      label: const Text('Exit'),
                     ),
-                  ),
-                  const SizedBox(height: 8),
-                  for (var index = 0; index < _rows.length - 2; index++) ...[
-                    _buildRow(
-                      _rows[index],
-                      keyHeight,
-                      keySpacing,
-                      fontSize,
+                    const SizedBox(width: 12),
+                    const Expanded(
+                      child: Text(
+                        'Virtual Keyboard',
+                        textAlign: TextAlign.center,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
                     ),
-                    SizedBox(height: rowSpacing),
+                    const SizedBox(width: 12),
+                    SizedBox(
+                      width: 92,
+                      child: Text(
+                        _activeModifiers.isEmpty
+                            ? ''
+                            : 'Modifiers: ${_activeModifiers.length}',
+                        textAlign: TextAlign.end,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
                   ],
-                  SizedBox(
-                    height: (keyHeight * 2) + rowSpacing,
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Column(
-                            children: [
-                              _buildRow(
-                                _rows[_rows.length - 2],
-                                keyHeight,
-                                keySpacing,
-                                fontSize,
-                              ),
-                              SizedBox(height: rowSpacing),
-                              _buildRow(
-                                _rows[_rows.length - 1],
-                                keyHeight,
-                                keySpacing,
-                                fontSize,
-                              ),
-                            ],
-                          ),
-                        ),
-                        SizedBox(width: keySpacing),
-                        SizedBox(
-                          width: constraints.maxWidth * 0.18,
-                          child: _buildArrowCluster(
+                ),
+              ),
+              const SizedBox(height: 8),
+              for (var index = 0; index < _rows.length - 2; index++) ...[
+                _buildRow(
+                  _rows[index],
+                  keyHeight,
+                  keySpacing,
+                  fontSize,
+                ),
+                SizedBox(height: rowSpacing),
+              ],
+              SizedBox(
+                height: (keyHeight * 2) + rowSpacing,
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        children: [
+                          _buildRow(
+                            _rows[_rows.length - 2],
                             keyHeight,
-                            rowSpacing,
+                            keySpacing,
                             fontSize,
                           ),
-                        ),
-                      ],
+                          SizedBox(height: rowSpacing),
+                          _buildRow(
+                            _rows[_rows.length - 1],
+                            keyHeight,
+                            keySpacing,
+                            fontSize,
+                          ),
+                        ],
+                      ),
                     ),
-                  ),
-                ],
+                    SizedBox(width: keySpacing),
+                    SizedBox(
+                      width: constraints.maxWidth * 0.18,
+                      child: _buildArrowCluster(
+                        keyHeight,
+                        rowSpacing,
+                        fontSize,
+                      ),
+                    ),
+                  ],
+                ),
               ),
-            );
-          },
-        ),
-      ),
+            ],
+          ),
+        );
+      },
     );
   }
 }

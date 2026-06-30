@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_foreground_task/flutter_foreground_task.dart';
@@ -457,6 +458,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen>
       color: theme.colorScheme.primary,
       child: SafeArea(
         right: false,
+        bottom: Platform.isAndroid,
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
           onHorizontalDragUpdate: _handleCloseDragUpdate,
@@ -680,7 +682,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen>
           top: false,
           left: false,
           right: false,
-          bottom: true,
+          bottom: Platform.isAndroid,
           child: Stack(
             children: [
               Positioned.fill(

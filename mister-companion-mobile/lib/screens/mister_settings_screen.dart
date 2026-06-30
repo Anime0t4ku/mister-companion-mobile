@@ -709,11 +709,15 @@ class _DropdownTile extends StatelessWidget {
       title: Text(title),
       subtitle: DropdownButtonFormField<String>(
         value: safeValue,
+        isExpanded: true,
         items: items
             .map(
               (item) => DropdownMenuItem<String>(
                 value: item,
-                child: Text(item),
+                child: Text(
+                  item,
+                  overflow: TextOverflow.ellipsis,
+                ),
               ),
             )
             .toList(),

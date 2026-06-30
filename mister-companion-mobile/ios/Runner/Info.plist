@@ -32,6 +32,10 @@
 	<true/>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>MiSTer Companion connects to your MiSTer FPGA on your local network.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>MiSTer Companion lets you choose files from your photo library when selecting images or documents.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>MiSTer Companion may save exported images or files to your photo library when you choose to do so.</string>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>fetch</string>
