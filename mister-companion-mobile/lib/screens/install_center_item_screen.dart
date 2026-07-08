@@ -81,20 +81,6 @@ class _InstallCenterItemScreenState extends State<InstallCenterItemScreen> {
 
     final status = _status;
     final isUpdate = status?.updateAvailable == true;
-    List<String>? selectedRaCoreKeys;
-
-    if (widget.item.handler == 'retroachievement_cores' && !isUpdate) {
-      final statuses = await widget.installCenterService.getRaCoreComponentStatuses();
-      final missing = statuses.where((status) => status.missing).toList();
-      selectedRaCoreKeys = await _selectRaCores(
-        title: 'RetroAchievements Cores',
-        actionLabel: 'Install Selected',
-        components: missing,
-        initiallySelected: missing.map((status) => status.key).toSet(),
-      );
-      if (selectedRaCoreKeys == null || selectedRaCoreKeys.isEmpty) return;
-    }
-
     final labels = _installLabels(isUpdate: isUpdate, wallpaperVariant: wallpaperVariant);
 
     await _runTaskScreen(
@@ -106,12 +92,6 @@ class _InstallCenterItemScreenState extends State<InstallCenterItemScreen> {
           return widget.installCenterService.installWallpaperVariant(
             widget.item,
             wallpaperVariant,
-            onLogLine,
-          );
-        }
-        if (widget.item.handler == 'retroachievement_cores' && selectedRaCoreKeys != null) {
-          return widget.installCenterService.installSelectedRaCores(
-            selectedRaCoreKeys!,
             onLogLine,
           );
         }
@@ -127,26 +107,8 @@ class _InstallCenterItemScreenState extends State<InstallCenterItemScreen> {
   Future<void> _uninstall() async {
     if (!widget.connectionService.isConnected || _isBusy) return;
 
-    List<String>? selectedRaCoreKeys;
-    if (widget.item.handler == 'retroachievement_cores') {
-      final statuses = await widget.installCenterService.getRaCoreComponentStatuses();
-      final installed = statuses.where((status) => status.installed || status.incomplete).toList();
-      if (installed.isEmpty) {
-        final confirmed = await _confirmUninstall();
-        if (!confirmed) return;
-      } else {
-        selectedRaCoreKeys = await _selectRaCores(
-          title: 'RetroAchievements Cores',
-          actionLabel: 'Uninstall Selected',
-          components: installed,
-          initiallySelected: installed.map((status) => status.key).toSet(),
-        );
-        if (selectedRaCoreKeys == null || selectedRaCoreKeys.isEmpty) return;
-      }
-    } else {
-      final confirmed = await _confirmUninstall();
-      if (!confirmed) return;
-    }
+    final confirmed = await _confirmUninstall();
+    if (!confirmed) return;
 
     final labels = _uninstallLabels();
     await _runTaskScreen(
@@ -154,14 +116,31 @@ class _InstallCenterItemScreenState extends State<InstallCenterItemScreen> {
       runningLabel: labels.running,
       completedLabel: labels.completed,
       taskRunner: (onLogLine) {
-        if (widget.item.handler == 'retroachievement_cores' && selectedRaCoreKeys != null) {
-          return widget.installCenterService.uninstallSelectedRaCores(
-            selectedRaCoreKeys!,
-            onLogLine,
-          );
-        }
         return widget.installCenterService.uninstall(widget.item, onLogLine);
       },
+    );
+  }
+
+  Future<void> _uploadMisterQuakePaks() async {
+    final result = await FilePicker.platform.pickFiles(
+      allowMultiple: true,
+      type: FileType.custom,
+      allowedExtensions: const ['pak', 'PAK'],
+    );
+    if (result == null) return;
+    final paths = result.files.map((file) => file.path).whereType<String>().where((path) {
+      final name = path.split(RegExp(r'[/\\]')).last.toUpperCase();
+      return name == 'PAK0.PAK' || name == 'PAK1.PAK';
+    }).toList();
+    if (paths.isEmpty) {
+      _showMessage('Select PAK0.PAK and optionally PAK1.PAK.');
+      return;
+    }
+    await _runTaskScreen(
+      title: 'Upload MiSTer Quake PAK Files',
+      runningLabel: 'Uploading PAK files...',
+      completedLabel: 'PAK files uploaded successfully.',
+      taskRunner: (onLogLine) => widget.installCenterService.uploadMisterQuakePaks(paths, onLogLine),
     );
   }
 
@@ -505,91 +484,6 @@ class _InstallCenterItemScreenState extends State<InstallCenterItemScreen> {
         false;
   }
 
-  Future<List<String>?> _selectRaCores({
-    required String title,
-    required String actionLabel,
-    required List<RaCoreComponentStatus> components,
-    required Set<String> initiallySelected,
-  }) async {
-    if (components.isEmpty) {
-      _showMessage('No cores available.');
-      return null;
-    }
-
-    final selected = Set<String>.from(initiallySelected);
-    return showDialog<List<String>>(
-      context: context,
-      builder: (context) => StatefulBuilder(
-        builder: (context, setDialogState) => AlertDialog(
-          title: Text(title),
-          content: SizedBox(
-            width: double.maxFinite,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  children: [
-                    TextButton(
-                      onPressed: () => setDialogState(() {
-                        selected
-                          ..clear()
-                          ..addAll(components.map((component) => component.key));
-                      }),
-                      child: const Text('Select All'),
-                    ),
-                    const SizedBox(width: 8),
-                    TextButton(
-                      onPressed: () => setDialogState(selected.clear),
-                      child: const Text('Select None'),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                Flexible(
-                  child: SingleChildScrollView(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        for (final component in components)
-                          CheckboxListTile(
-                            value: selected.contains(component.key),
-                            onChanged: (value) => setDialogState(() {
-                              if (value == true) {
-                                selected.add(component.key);
-                              } else {
-                                selected.remove(component.key);
-                              }
-                            }),
-                            title: Text(component.title),
-                            controlAffinity: ListTileControlAffinity.leading,
-                            contentPadding: EdgeInsets.zero,
-                          ),
-                      ],
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: selected.isEmpty
-                  ? null
-                  : () => Navigator.of(context).pop(selected.toList()),
-              child: Text(actionLabel),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-
   void _showMessage(String message) {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
@@ -629,7 +523,11 @@ class _InstallCenterItemScreenState extends State<InstallCenterItemScreen> {
               Text(widget.item.description),
               const SizedBox(height: 20),
             ],
-            _MetaRows(item: widget.item, status: status, selectedRomInstallPath: _selectedRomInstallPath),
+            _MetaRows(
+              item: widget.item,
+              status: status,
+              selectedRomInstallPath: _selectedRomInstallPath,
+            ),
             if (_romRedistributionText().isNotEmpty) ...[
               const SizedBox(height: 12),
               Card(
@@ -647,7 +545,9 @@ class _InstallCenterItemScreenState extends State<InstallCenterItemScreen> {
                   padding: const EdgeInsets.all(12),
                   child: Text(
                     status!.latestError,
-                    style: TextStyle(color: Theme.of(context).colorScheme.onErrorContainer),
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.onErrorContainer,
+                    ),
                   ),
                 ),
               ),
@@ -837,8 +737,24 @@ class _InstallCenterItemScreenState extends State<InstallCenterItemScreen> {
         actions.add(ScriptAction(label: extra['data_file_present'] == true ? 'Data.rsdk Uploaded' : 'Upload Data.rsdk', onPressed: disabled || extra['upload_enabled'] != true ? null : () => _uploadExtraFile('sonic_data')));
       } else if (item.handler == 'retroachievement_cores') {
         actions.add(ScriptAction(label: 'Edit Config', onPressed: disabled || extra['edit_config_enabled'] != true ? null : _editRaCoresConfig));
+      } else if (item.handler == 'zaparoo_frontend') {
+        actions.add(ScriptAction(
+          label: 'Disable',
+          onPressed: disabled || extra['disable_enabled'] != true
+              ? null
+              : () => _runTaskScreen(
+                    title: 'Disable Zaparoo Frontend',
+                    runningLabel: 'Disabling Zaparoo Frontend...',
+                    completedLabel: 'Zaparoo Frontend disabled.',
+                    taskRunner: widget.installCenterService.disableZaparooFrontend,
+                  ),
+        ));
+      } else if (item.handler == 'mister_quake') {
+        actions.add(ScriptAction(label: 'Upload PAK Files', onPressed: disabled || extra['upload_enabled'] != true ? null : _uploadMisterQuakePaks));
       }
-      actions.add(ScriptAction(label: 'Uninstall', onPressed: disabled || status?.uninstallEnabled != true ? null : () => _uninstall()));
+      if (item.handler != 'zaparoo_frontend') {
+        actions.add(ScriptAction(label: 'Uninstall', onPressed: disabled || status?.uninstallEnabled != true ? null : () => _uninstall()));
+      }
       actions.addAll(links);
       return actions;
     }

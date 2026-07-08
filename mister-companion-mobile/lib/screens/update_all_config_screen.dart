@@ -70,6 +70,7 @@ db_url = https://raw.githubusercontent.com/theypsilon/Update_All_MiSTer/db/updat
   bool _altCoresEnabled = false;
   bool _dualRamEnabled = false;
   bool _misterFrontierEnabled = false;
+  bool _retroAchievementCoresEnabled = false;
   String _misterFrontierSource = 'All Frontier Cores';
 
   bool _arcadeOrganizerEnabled = false;
@@ -751,6 +752,10 @@ db_url = https://raw.githubusercontent.com/theypsilon/Update_All_MiSTer/db/updat
           mergedIni,
           'MiSTerOrganize/MiSTer_Frontier',
         );
+        _retroAchievementCoresEnabled = _sectionEnabledInText(
+          mergedIni,
+          'theypsilon/RetroAchievementsDB_MiSTer',
+        );
         _misterFrontierSource = 'All Frontier Cores';
         if (_misterFrontierEnabled) {
           final filter = _sectionValueInText(
@@ -1171,6 +1176,13 @@ db_url = https://raw.githubusercontent.com/theypsilon/Update_All_MiSTer/db/updat
           'db_url = https://raw.githubusercontent.com/MiSTerOrganize/MiSTer_Frontier/db/db.json.zip',
           if ((_misterFrontierFilters[_misterFrontierSource] ?? '').isNotEmpty)
             'filter = ${_misterFrontierFilters[_misterFrontierSource]}',
+        ],
+      );
+      setMainSection(
+        'theypsilon/RetroAchievementsDB_MiSTer',
+        _retroAchievementCoresEnabled,
+        [
+          'db_url = https://raw.githubusercontent.com/theypsilon/RetroAchievementsDB_MiSTer/db/db.json.zip',
         ],
       );
 
@@ -1816,6 +1828,15 @@ db_url = https://raw.githubusercontent.com/theypsilon/Update_All_MiSTer/db/updat
                                         _misterFrontierSource = value;
                                       });
                                     },
+                            ),
+                            _buildSwitchTile(
+                              value: _retroAchievementCoresEnabled,
+                              onChanged: (value) {
+                                setState(() {
+                                  _retroAchievementCoresEnabled = value;
+                                });
+                              },
+                              title: 'RetroAchievement Cores',
                             ),
                           ],
                         ),

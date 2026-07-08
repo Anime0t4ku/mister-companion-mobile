@@ -375,6 +375,7 @@ class _RetroAchievementsGameScreenState extends State<RetroAchievementsGameScree
     final achievements = _details?.achievements ?? const [];
     return achievements.where((achievement) {
       if (_filter == 'locked') return !achievement.unlocked;
+      if (_filter == 'hardcore_locked') return !achievement.hardcoreUnlocked;
       if (_filter == 'softcore') return achievement.softcoreUnlocked;
       if (_filter == 'hardcore') return achievement.hardcoreUnlocked;
       return true;
@@ -466,7 +467,42 @@ class _RetroAchievementsGameScreenState extends State<RetroAchievementsGameScree
     );
   }
 
+  Future<void> _selectAchievementFilter(String filter) async {
+    if (filter != 'locked' && filter != 'hardcore_locked') {
+      setState(() => _filter = filter);
+      return;
+    }
+
+    final selected = await showDialog<String>(
+      context: context,
+      builder: (context) => SimpleDialog(
+        title: const Text('Locked achievements'),
+        children: [
+          ListTile(
+            leading: Icon(_filter == 'hardcore_locked' ? Icons.radio_button_unchecked : Icons.radio_button_checked),
+            title: const Text('Locked'),
+            subtitle: const Text('Not unlocked in softcore or hardcore.'),
+            onTap: () => Navigator.of(context).pop('locked'),
+          ),
+          ListTile(
+            leading: Icon(_filter == 'hardcore_locked' ? Icons.radio_button_checked : Icons.radio_button_unchecked),
+            title: const Text('Locked for Hardcore'),
+            subtitle: const Text('Includes achievements unlocked only in softcore.'),
+            onTap: () => Navigator.of(context).pop('hardcore_locked'),
+          ),
+        ],
+      ),
+    );
+
+    if (selected != null && mounted) {
+      setState(() => _filter = selected);
+    }
+  }
+
   Widget _buildAchievements() {
+    final lockedFilter = _filter == 'hardcore_locked' ? 'hardcore_locked' : 'locked';
+    final lockedLabel = _filter == 'hardcore_locked' ? 'HC Locked' : 'Locked';
+
     return Column(
       children: [
         Padding(
@@ -475,14 +511,28 @@ class _RetroAchievementsGameScreenState extends State<RetroAchievementsGameScree
             scrollDirection: Axis.horizontal,
             child: SegmentedButton<String>(
               showSelectedIcon: false,
-              segments: const [
-                ButtonSegment(value: 'all', label: Text('All')),
-                ButtonSegment(value: 'locked', label: Text('Locked')),
-                ButtonSegment(value: 'softcore', label: Text('Softcore')),
-                ButtonSegment(value: 'hardcore', label: Text('Hardcore')),
+              segments: [
+                const ButtonSegment(value: 'all', label: Text('All')),
+                ButtonSegment(
+                  value: lockedFilter,
+                  label: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () => _selectAchievementFilter(lockedFilter),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(lockedLabel),
+                        const SizedBox(width: 2),
+                        const Icon(Icons.arrow_drop_down, size: 18),
+                      ],
+                    ),
+                  ),
+                ),
+                const ButtonSegment(value: 'softcore', label: Text('Softcore')),
+                const ButtonSegment(value: 'hardcore', label: Text('Hardcore')),
               ],
               selected: {_filter},
-              onSelectionChanged: (value) => setState(() => _filter = value.first),
+              onSelectionChanged: (value) => _selectAchievementFilter(value.first),
             ),
           ),
         ),

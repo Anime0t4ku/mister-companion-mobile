@@ -1258,6 +1258,14 @@ hardcore=0
   }
 
   Future<void> installOrUpdateZaparooFrontend(void Function(String line) log) async {
+    final filesInstalled = await _pathExists('/media/fat/zaparoo/MiSTer_Zaparoo') &&
+        await _pathExists('/media/fat/zaparoo/frontend') &&
+        await _pathExists('/media/fat/zaparoo/menu_zaparoo.rbf');
+    if (filesInstalled) {
+      await _patchMisterIniForZaparooFrontend(log);
+      log('Zaparoo Frontend enabled successfully.');
+      return;
+    }
     final release = await _fetchLatestZipRelease('ZaparooProject/zaparoo-frontend');
     final version = release['version']!;
     final zipUrl = release['zip_url']!;
@@ -1487,6 +1495,15 @@ hardcore=0
   Future<void> enableZaparooFrontend(void Function(String line) log) async {
     await _patchMisterIniForZaparooFrontend(log);
     log('Zaparoo Frontend enabled successfully.');
+  }
+
+  Future<void> disableZaparooFrontend(void Function(String line) log) async {
+    if (await _pathExists('/media/fat/MiSTer.ini')) {
+      final current = await _readRemoteText('/media/fat/MiSTer.ini');
+      final updated = _removeZaparooFrontendEntriesFromMisterIniText(current);
+      await _writeRemoteText('/media/fat/MiSTer.ini', updated);
+    }
+    log('Zaparoo Frontend disabled.');
   }
 
   Future<void> uninstallZaparooFrontend(void Function(String line) log) async {

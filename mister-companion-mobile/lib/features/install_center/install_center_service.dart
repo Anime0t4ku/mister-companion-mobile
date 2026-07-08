@@ -21,6 +21,8 @@ import '../scripts/actions/update_all_actions.dart';
 import '../scripts/actions/zaparoo_actions.dart';
 import '../scripts/script_definitions.dart';
 import 'install_center_models.dart';
+import 'downloader_actions.dart';
+import 'mister_quake_actions.dart';
 
 class InstallCenterService {
   static const String hubRawBaseUrl =
@@ -86,6 +88,8 @@ class InstallCenterService {
   late final RaViewerActions _raViewerActions;
   late final ExtrasActions _extrasActions;
   late final DesktopExtrasActions _desktopExtrasActions;
+  late final DownloaderActions _downloaderActions;
+  late final MisterQuakeActions _misterQuakeActions;
 
   InstallCenterService({
     required this.connectionService,
@@ -140,6 +144,8 @@ class InstallCenterService {
     _desktopExtrasActions = DesktopExtrasActions(
       connectionService: connectionService,
     );
+    _downloaderActions = DownloaderActions(connectionService: connectionService);
+    _misterQuakeActions = MisterQuakeActions(connectionService: connectionService);
   }
 
   Future<InstallCenterCatalog> loadCatalog({bool forceRefresh = false}) async {
@@ -149,7 +155,7 @@ class InstallCenterService {
       final cached = prefs.getString(_cacheKey);
       if (cached != null && cached.trim().isNotEmpty) {
         try {
-          return InstallCenterCatalog.fromJson(jsonDecode(cached));
+          return _withRequiredMobileItems(InstallCenterCatalog.fromJson(jsonDecode(cached)));
         } catch (_) {}
       }
     }
@@ -165,16 +171,56 @@ class InstallCenterService {
 
       if (response.statusCode >= 200 && response.statusCode < 300) {
         await prefs.setString(_cacheKey, response.body);
-        return InstallCenterCatalog.fromJson(jsonDecode(response.body));
+        return _withRequiredMobileItems(InstallCenterCatalog.fromJson(jsonDecode(response.body)));
       }
     } catch (_) {}
 
     final cached = prefs.getString(_cacheKey);
     if (cached != null && cached.trim().isNotEmpty) {
-      return InstallCenterCatalog.fromJson(jsonDecode(cached));
+      return _withRequiredMobileItems(InstallCenterCatalog.fromJson(jsonDecode(cached)));
     }
 
-    return InstallCenterCatalog.fromJson(_fallbackCatalog);
+    return _withRequiredMobileItems(InstallCenterCatalog.fromJson(_fallbackCatalog));
+  }
+
+  InstallCenterCatalog _withRequiredMobileItems(InstallCenterCatalog catalog) {
+    final categories = List<InstallCenterCategory>.from(catalog.categories);
+    if (!categories.any((category) => category.id == 'extras')) {
+      categories.add(
+        const InstallCenterCategory(
+          id: 'extras',
+          name: 'Extras',
+          description: 'MiSTer ARM ports, frontends, and additional tools that expand what your MiSTer setup can do.',
+          sortOrder: 30,
+          hideWhenEmpty: false,
+        ),
+      );
+      categories.sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
+    }
+
+    final items = List<InstallCenterItem>.from(catalog.items);
+    if (!items.any((item) => item.id == 'mister_quake' || item.handler == 'mister_quake')) {
+      items.add(
+        InstallCenterItem.fromJson(const <String, dynamic>{
+          'id': 'mister_quake',
+          'category': 'extras',
+          'type': 'extra',
+          'handler': 'mister_quake',
+          'name': 'MiSTer Quake',
+          'author': 'neofreno',
+          'description': 'Installs the MiSTer Quake ARM port and lets you upload the required PAK files.',
+          'source_url': 'https://github.com/neofreno/Mister_Quake',
+        }),
+      );
+      items.sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+    }
+
+    return InstallCenterCatalog(
+      catalogVersion: catalog.catalogVersion,
+      updated: catalog.updated,
+      categories: categories,
+      items: items,
+    );
   }
 
   String resolveThumbnailUrl(InstallCenterCatalog catalog, InstallCenterItem item) {
@@ -329,7 +375,7 @@ class InstallCenterService {
     if (installed && checkLatest) {
       try {
         final updateStatus = handler == 'zaparoo'
-            ? await _checkZaparooScriptUpdate()
+            ? await _checkDownloaderScriptUpdate(DownloaderActions.zaparoo)
             : await _checkSupportedScriptUpdate(handler);
         if (updateStatus != null) {
           installedVersion = updateStatus.installedVersion;
@@ -383,23 +429,13 @@ class InstallCenterService {
     );
   }
 
-  Future<_ScriptUpdateStatus> _checkZaparooScriptUpdate() async {
-    final installedResult = await connectionService.runCommand(
-      '/media/fat/Scripts/zaparoo.sh --version 2>/dev/null || zaparoo.sh --version 2>/dev/null || true',
-    );
-    final installedVersion = _extractVersion(installedResult.message);
-    final latestVersion = await _fetchLatestGitHubReleaseVersion('ZaparooProject/zaparoo-core');
-
-    if (latestVersion.isEmpty) {
-      throw Exception('Could not detect latest Zaparoo version.');
-    }
-
-    final updateAvailable = installedVersion.isEmpty ||
-        _compareVersions(installedVersion, latestVersion) < 0;
-
+  Future<_ScriptUpdateStatus> _checkDownloaderScriptUpdate(
+    DownloaderDatabase database,
+  ) async {
+    final updateAvailable = await _downloaderActions.checkForUpdate(database, null);
     return _ScriptUpdateStatus(
-      installedVersion: installedVersion,
-      latestVersion: latestVersion,
+      installedVersion: '',
+      latestVersion: '',
       updateAvailable: updateAvailable,
     );
   }
@@ -584,9 +620,14 @@ class InstallCenterService {
         'sonic_mania_mister' =>
           await _desktopExtrasActions.getSonicManiaStatus(checkLatest: checkLatest),
         'zaparoo_frontend' =>
-          await _desktopExtrasActions.getZaparooFrontendStatus(checkLatest: checkLatest),
+          await _checkZaparooFrontendStatus(checkLatest: checkLatest),
         'retroachievement_cores' =>
-          await _desktopExtrasActions.getRaCoresStatus(checkLatest: checkLatest),
+          await _checkDownloaderExtraStatus(
+            DownloaderActions.retroAchievements,
+            checkLatest: checkLatest,
+          ),
+        'mister_quake' =>
+          await _checkMisterQuakeStatus(checkLatest: checkLatest),
         'mms2_gb_core' =>
           await _desktopExtrasActions.getMms2GbCoreStatus(checkLatest: checkLatest),
         'paprium_megadrive' =>
@@ -614,6 +655,8 @@ class InstallCenterService {
           'edit_config_enabled': status.editConfigEnabled,
           'data_file_present': status.dataFilePresent,
           'configured': status.configured,
+          if (handler == 'zaparoo_frontend')
+            'disable_enabled': status.installed && status.configured,
         },
       );
     } catch (e) {
@@ -627,6 +670,110 @@ class InstallCenterService {
         latestError: e.toString(),
       );
     }
+  }
+
+
+  Future<DesktopExtraStatusResult> _checkZaparooFrontendStatus({
+    required bool checkLatest,
+  }) async {
+    final base = await _desktopExtrasActions.getZaparooFrontendStatus(checkLatest: false);
+    var updateAvailable = false;
+    var latestError = '';
+    if (base.installed && checkLatest) {
+      try {
+        updateAvailable = await _downloaderActions.checkForUpdate(
+          DownloaderActions.zaparoo,
+          null,
+        );
+      } catch (e) {
+        latestError = e.toString();
+      }
+    }
+    final enabled = base.configured;
+    return DesktopExtraStatusResult(
+      installed: base.installed,
+      installedVersion: '',
+      latestVersion: '',
+      latestError: latestError,
+      updateAvailable: updateAvailable,
+      configured: enabled,
+      dataFilePresent: false,
+      statusText: !base.installed
+          ? 'Not installed'
+          : !enabled
+              ? 'Installed but disabled'
+              : updateAvailable
+                  ? 'Update available'
+                  : 'Installed and enabled',
+      installLabel: !base.installed
+          ? 'Install'
+          : !enabled
+              ? 'Enable'
+              : updateAvailable
+                  ? 'Update'
+                  : 'Installed',
+      installEnabled: !base.installed || !enabled || updateAvailable,
+      checkUpdatesEnabled: base.installed,
+      uploadEnabled: false,
+      editConfigEnabled: false,
+      uninstallEnabled: false,
+    );
+  }
+
+  Future<DesktopExtraStatusResult> _checkDownloaderExtraStatus(
+    DownloaderDatabase database, {
+    required bool checkLatest,
+  }) async {
+    final configured = await _downloaderActions.isConfigured(database);
+    var updateAvailable = false;
+    var latestError = '';
+    if (configured && checkLatest) {
+      try {
+        updateAvailable = await _downloaderActions.checkForUpdate(database, null);
+      } catch (e) {
+        latestError = e.toString();
+      }
+    }
+    return DesktopExtraStatusResult(
+      installed: configured,
+      installedVersion: '',
+      latestVersion: '',
+      latestError: latestError,
+      updateAvailable: updateAvailable,
+      configured: configured,
+      dataFilePresent: false,
+      statusText: updateAvailable
+          ? 'Update available'
+          : configured
+              ? 'Installed'
+              : 'Not installed',
+      installLabel: updateAvailable ? 'Update' : 'Install',
+      installEnabled: !configured || updateAvailable,
+      checkUpdatesEnabled: configured,
+      uploadEnabled: false,
+      editConfigEnabled: configured,
+      uninstallEnabled: configured,
+    );
+  }
+
+  Future<DesktopExtraStatusResult> _checkMisterQuakeStatus({required bool checkLatest}) async {
+    final status = await _misterQuakeActions.status(checkLatest: checkLatest);
+    return DesktopExtraStatusResult(
+      installed: status.installed,
+      installedVersion: status.installedVersion,
+      latestVersion: status.latestVersion,
+      latestError: status.latestError,
+      updateAvailable: status.updateAvailable,
+      configured: status.installed,
+      dataFilePresent: status.pakPresent,
+      statusText: status.updateAvailable ? 'Update available' : (status.installed ? 'Installed' : 'Not installed'),
+      installLabel: status.updateAvailable ? 'Update' : (status.installed ? 'Reinstall' : 'Install'),
+      installEnabled: true,
+      checkUpdatesEnabled: status.installed,
+      uploadEnabled: status.installed,
+      editConfigEnabled: false,
+      uninstallEnabled: status.installed,
+    );
   }
 
   InstallCenterStatus _fromExtraStatus({
@@ -732,8 +879,9 @@ class InstallCenterService {
         await _desktopExtrasActions.installOrUpdateZaparooFrontend(onLogLine);
         return _successResult();
       case 'retroachievement_cores':
-        await _desktopExtrasActions.installOrUpdateRaCores(onLogLine);
-        return _successResult();
+        return _downloaderActions.runOnly(DownloaderActions.retroAchievements, onLogLine);
+      case 'mister_quake':
+        return _misterQuakeActions.installOrUpdate(onLogLine);
       case 'mms2_gb_core':
         await _desktopExtrasActions.installOrUpdateMms2GbCore(onLogLine);
         return _successResult();
@@ -788,8 +936,9 @@ class InstallCenterService {
         await _desktopExtrasActions.uninstallZaparooFrontend(onLogLine);
         return _successResult();
       case 'retroachievement_cores':
-        await _desktopExtrasActions.uninstallRaCores(onLogLine);
-        return _successResult();
+        return _downloaderActions.uninstall(DownloaderActions.retroAchievements, onLogLine);
+      case 'mister_quake':
+        return _misterQuakeActions.uninstall(onLogLine);
       case 'mms2_gb_core':
         await _desktopExtrasActions.uninstallMms2GbCore(onLogLine);
         return _successResult();
@@ -810,7 +959,7 @@ class InstallCenterService {
   ) {
     return switch (handler) {
       'update_all' => _updateAllActions.install(onLogLine),
-      'zaparoo' => _zaparooActions.install(onLogLine),
+      'zaparoo' => _downloaderActions.runOnly(DownloaderActions.zaparoo, onLogLine),
       'migrate_sd' => _migrateSdActions.install(onLogLine),
       'cifs_mount' => _cifsMountActions.install(onLogLine),
       'auto_time' => _autoTimeActions.install(onLogLine),
@@ -837,6 +986,7 @@ class InstallCenterService {
       'static_wallpaper' => _staticWallpaperActions.uninstall(onLogLine),
       'syncthing' => _syncthingActions.uninstall(onLogLine),
       'ra_viewer' => _raViewerActions.uninstall(onLogLine),
+      'zaparoo' => _downloaderActions.uninstall(DownloaderActions.zaparoo, onLogLine),
       _ => _genericScriptUninstall(handler, onLogLine),
     };
   }
@@ -1399,6 +1549,20 @@ class InstallCenterService {
     return '/media/fat${_normalizeMisterRelativePath(relativePath)}';
   }
 
+
+  Future<StreamedCommandResult> uploadMisterQuakePaks(
+    List<String> paths,
+    void Function(String line) onLogLine,
+  ) {
+    return _misterQuakeActions.uploadPaks(paths, onLogLine);
+  }
+
+  Future<StreamedCommandResult> disableZaparooFrontend(
+    void Function(String line) onLogLine,
+  ) async {
+    await _desktopExtrasActions.disableZaparooFrontend(onLogLine);
+    return _successResult();
+  }
 
   Future<StreamedCommandResult> runScriptAction(
     String handler,
