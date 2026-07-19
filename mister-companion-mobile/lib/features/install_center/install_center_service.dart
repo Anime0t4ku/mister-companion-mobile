@@ -23,6 +23,8 @@ import '../scripts/script_definitions.dart';
 import 'install_center_models.dart';
 import 'downloader_actions.dart';
 import 'mister_quake_actions.dart';
+import 'dreamster_actions.dart';
+import 'mister_duke3d_actions.dart';
 
 class InstallCenterService {
   static const String hubRawBaseUrl =
@@ -90,6 +92,8 @@ class InstallCenterService {
   late final DesktopExtrasActions _desktopExtrasActions;
   late final DownloaderActions _downloaderActions;
   late final MisterQuakeActions _misterQuakeActions;
+  late final DreamsterActions _dreamsterActions;
+  late final MisterDuke3dActions _misterDuke3dActions;
 
   InstallCenterService({
     required this.connectionService,
@@ -146,6 +150,8 @@ class InstallCenterService {
     );
     _downloaderActions = DownloaderActions(connectionService: connectionService);
     _misterQuakeActions = MisterQuakeActions(connectionService: connectionService);
+    _dreamsterActions = DreamsterActions(connectionService: connectionService);
+    _misterDuke3dActions = MisterDuke3dActions(connectionService: connectionService);
   }
 
   Future<InstallCenterCatalog> loadCatalog({bool forceRefresh = false}) async {
@@ -214,6 +220,13 @@ class InstallCenterService {
       );
       items.sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
     }
+    if (!items.any((item) => item.handler == 'dreamster')) {
+      items.add(InstallCenterItem.fromJson(const {'id': 'dreamster', 'category': 'extras', 'type': 'extra', 'handler': 'dreamster', 'name': 'DreamSTer', 'author': 'skmp', 'description': 'DreamSTer is an emulation core that uses partial FPGA output to run Dreamcast software on MiSTer. It is currently in pre-release.', 'source_url': 'https://github.com/skmp/DreamSTer'}));
+    }
+    if (!items.any((item) => item.handler == 'mister_duke3d')) {
+      items.add(InstallCenterItem.fromJson(const {'id': 'mister_duke3d', 'category': 'extras', 'type': 'extra', 'handler': 'mister_duke3d', 'name': 'MiSTer Duke3D', 'author': 'neofreno', 'description': 'MiSTer Duke3D installs the Duke Nukem 3D port for MiSTer. Provide your own DUKE3D.GRP game data file.', 'source_url': 'https://github.com/neofreno/Mister_Duke3d'}));
+    }
+    items.sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
 
     return InstallCenterCatalog(
       catalogVersion: catalog.catalogVersion,
@@ -628,6 +641,10 @@ class InstallCenterService {
           ),
         'mister_quake' =>
           await _checkMisterQuakeStatus(checkLatest: checkLatest),
+        'dreamster' =>
+          await _checkDreamsterStatus(checkLatest: checkLatest),
+        'mister_duke3d' =>
+          await _checkMisterDuke3dStatus(checkLatest: checkLatest),
         'mms2_gb_core' =>
           await _desktopExtrasActions.getMms2GbCoreStatus(checkLatest: checkLatest),
         'paprium_megadrive' =>
@@ -776,6 +793,28 @@ class InstallCenterService {
     );
   }
 
+  Future<DesktopExtraStatusResult> _checkDreamsterStatus({required bool checkLatest}) async {
+    final status = await _dreamsterActions.status(checkLatest: checkLatest);
+    return DesktopExtraStatusResult(installed: status.installed, installedVersion: status.installedVersion,
+      latestVersion: status.latestVersion, latestError: status.latestError, updateAvailable: status.updateAvailable,
+      configured: status.installed, dataFilePresent: status.biosPresent,
+      statusText: status.updateAvailable ? 'Update available' : (status.installed ? 'Installed' : 'Not installed'),
+      installLabel: status.updateAvailable ? 'Update' : (status.installed ? 'Installed' : 'Install'),
+      installEnabled: !status.installed || status.updateAvailable, checkUpdatesEnabled: status.installed,
+      uploadEnabled: status.installed && !status.biosPresent, editConfigEnabled: false, uninstallEnabled: status.installed);
+  }
+
+  Future<DesktopExtraStatusResult> _checkMisterDuke3dStatus({required bool checkLatest}) async {
+    final status = await _misterDuke3dActions.status(checkLatest: checkLatest);
+    return DesktopExtraStatusResult(installed: status.installed, installedVersion: status.installedVersion,
+      latestVersion: status.latestVersion, latestError: status.latestError, updateAvailable: status.updateAvailable,
+      configured: status.installed, dataFilePresent: status.grpPresent,
+      statusText: status.updateAvailable ? 'Update available' : (status.installed ? 'Installed' : 'Not installed'),
+      installLabel: status.updateAvailable ? 'Update' : (status.installed ? 'Installed' : 'Install'),
+      installEnabled: !status.installed || status.updateAvailable, checkUpdatesEnabled: status.installed,
+      uploadEnabled: status.installed && !status.grpPresent, editConfigEnabled: false, uninstallEnabled: status.installed);
+  }
+
   InstallCenterStatus _fromExtraStatus({
     required bool installed,
     required bool updateAvailable,
@@ -878,10 +917,17 @@ class InstallCenterService {
       case 'zaparoo_frontend':
         await _desktopExtrasActions.installOrUpdateZaparooFrontend(onLogLine);
         return _successResult();
-      case 'retroachievement_cores':
-        return _downloaderActions.runOnly(DownloaderActions.retroAchievements, onLogLine);
+      case 'retroachievement_cores': {
+        final result = await _downloaderActions.runOnly(DownloaderActions.retroAchievements, onLogLine);
+        if (result.success) await _ensureRaMisterIni(onLogLine);
+        return result;
+      }
       case 'mister_quake':
         return _misterQuakeActions.installOrUpdate(onLogLine);
+      case 'dreamster':
+        return _dreamsterActions.installOrUpdate(onLogLine);
+      case 'mister_duke3d':
+        return _misterDuke3dActions.installOrUpdate(onLogLine);
       case 'mms2_gb_core':
         await _desktopExtrasActions.installOrUpdateMms2GbCore(onLogLine);
         return _successResult();
@@ -935,10 +981,17 @@ class InstallCenterService {
       case 'zaparoo_frontend':
         await _desktopExtrasActions.uninstallZaparooFrontend(onLogLine);
         return _successResult();
-      case 'retroachievement_cores':
-        return _downloaderActions.uninstall(DownloaderActions.retroAchievements, onLogLine);
+      case 'retroachievement_cores': {
+        final result = await _downloaderActions.uninstall(DownloaderActions.retroAchievements, onLogLine);
+        if (result.success) await _removeRaMisterIni(onLogLine);
+        return result;
+      }
       case 'mister_quake':
         return _misterQuakeActions.uninstall(onLogLine);
+      case 'dreamster':
+        return _dreamsterActions.uninstall(onLogLine);
+      case 'mister_duke3d':
+        return _misterDuke3dActions.uninstall(onLogLine);
       case 'mms2_gb_core':
         await _desktopExtrasActions.uninstallMms2GbCore(onLogLine);
         return _successResult();
@@ -1555,6 +1608,23 @@ class InstallCenterService {
     void Function(String line) onLogLine,
   ) {
     return _misterQuakeActions.uploadPaks(paths, onLogLine);
+  }
+
+  Future<StreamedCommandResult> uploadDreamsterBios(List<String> paths, void Function(String) log) => _dreamsterActions.uploadBios(paths, log);
+  Future<StreamedCommandResult> uploadMisterDuke3dGrp(String path, void Function(String) log) => _misterDuke3dActions.uploadGrp(path, log);
+
+  Future<void> _ensureRaMisterIni(void Function(String) log) async {
+    const block = '[RA_*]\nmain=MiSTer_RA\n';
+    final command = "touch /media/fat/MiSTer.ini; awk 'BEGIN{s=0} /^\\[/{s=(\$0==\"[RA_*]\")} !s{print}' /media/fat/MiSTer.ini > /media/fat/MiSTer.ini.tmp && mv /media/fat/MiSTer.ini.tmp /media/fat/MiSTer.ini; cat <<'__MC_RA_EOF__' >> /media/fat/MiSTer.ini\n\n${block}__MC_RA_EOF__";
+    final result = await connectionService.runCommand(command);
+    if (!result.success) throw Exception('Could not add RetroAchievement Cores to MiSTer.ini.');
+    log('Ensured [RA_*] main=MiSTer_RA in MiSTer.ini.');
+  }
+
+  Future<void> _removeRaMisterIni(void Function(String) log) async {
+    final result = await connectionService.runCommand("test ! -f /media/fat/MiSTer.ini || { awk 'BEGIN{s=0} /^\\[/{s=(\$0==\"[RA_*]\")} !s{print}' /media/fat/MiSTer.ini > /media/fat/MiSTer.ini.tmp && mv /media/fat/MiSTer.ini.tmp /media/fat/MiSTer.ini; }");
+    if (!result.success) throw Exception('Could not remove RetroAchievement Cores from MiSTer.ini.');
+    log('Removed [RA_*] block from MiSTer.ini.');
   }
 
   Future<StreamedCommandResult> disableZaparooFrontend(

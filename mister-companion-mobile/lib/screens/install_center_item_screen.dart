@@ -144,6 +144,29 @@ class _InstallCenterItemScreenState extends State<InstallCenterItemScreen> {
     );
   }
 
+  Future<void> _uploadDreamsterBios() async {
+    final result = await FilePicker.platform.pickFiles(allowMultiple: true, type: FileType.custom, allowedExtensions: const ['bin']);
+    if (result == null) return;
+    final paths = result.files.map((file) => file.path).whereType<String>().where((path) {
+      final name = path.split(RegExp(r'[/\\]')).last.toLowerCase();
+      return name == 'dc_boot.bin' || name == 'dc_flash.bin';
+    }).toList();
+    if (paths.isEmpty) { _showMessage('Select dc_boot.bin and dc_flash.bin.'); return; }
+    await _runTaskScreen(title: 'Upload DreamSTer BIOS Files', runningLabel: 'Uploading BIOS files...',
+      completedLabel: 'DreamSTer BIOS files uploaded successfully.',
+      taskRunner: (log) => widget.installCenterService.uploadDreamsterBios(paths, log));
+  }
+
+  Future<void> _uploadMisterDuke3dGrp() async {
+    final result = await FilePicker.platform.pickFiles(type: FileType.custom, allowedExtensions: const ['grp', 'GRP']);
+    final path = result?.files.single.path;
+    if (path == null) return;
+    if (path.split(RegExp(r'[/\\]')).last.toLowerCase() != 'duke3d.grp') { _showMessage('Select a file named DUKE3D.GRP.'); return; }
+    await _runTaskScreen(title: 'Upload DUKE3D.GRP', runningLabel: 'Uploading DUKE3D.GRP...',
+      completedLabel: 'DUKE3D.GRP uploaded successfully.',
+      taskRunner: (log) => widget.installCenterService.uploadMisterDuke3dGrp(path, log));
+  }
+
   Future<void> _runScriptAction(
     String action, {
     required String title,
@@ -751,6 +774,10 @@ class _InstallCenterItemScreenState extends State<InstallCenterItemScreen> {
         ));
       } else if (item.handler == 'mister_quake') {
         actions.add(ScriptAction(label: 'Upload PAK Files', onPressed: disabled || extra['upload_enabled'] != true ? null : _uploadMisterQuakePaks));
+      } else if (item.handler == 'dreamster') {
+        actions.add(ScriptAction(label: 'Upload BIOS Files', onPressed: disabled || extra['upload_enabled'] != true ? null : _uploadDreamsterBios));
+      } else if (item.handler == 'mister_duke3d') {
+        actions.add(ScriptAction(label: 'Upload DUKE3D.GRP', onPressed: disabled || extra['upload_enabled'] != true ? null : _uploadMisterDuke3dGrp));
       }
       if (item.handler != 'zaparoo_frontend') {
         actions.add(ScriptAction(label: 'Uninstall', onPressed: disabled || status?.uninstallEnabled != true ? null : () => _uninstall()));
