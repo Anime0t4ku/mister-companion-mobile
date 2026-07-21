@@ -94,6 +94,14 @@ class InstallCenterService {
   late final MisterQuakeActions _misterQuakeActions;
   late final DreamsterActions _dreamsterActions;
   late final MisterDuke3dActions _misterDuke3dActions;
+  Map<String, bool>? _batchDownloaderUpdates;
+  bool _lastDownloaderUninstallMissingDrives = false;
+
+  bool takeDownloaderMissingDrivesError() {
+    final value = _lastDownloaderUninstallMissingDrives;
+    _lastDownloaderUninstallMissingDrives = false;
+    return value;
+  }
 
   InstallCenterService({
     required this.connectionService,
@@ -226,6 +234,17 @@ class InstallCenterService {
     if (!items.any((item) => item.handler == 'mister_duke3d')) {
       items.add(InstallCenterItem.fromJson(const {'id': 'mister_duke3d', 'category': 'extras', 'type': 'extra', 'handler': 'mister_duke3d', 'name': 'MiSTer Duke3D', 'author': 'neofreno', 'description': 'MiSTer Duke3D installs the Duke Nukem 3D port for MiSTer. Provide your own DUKE3D.GRP game data file.', 'source_url': 'https://github.com/neofreno/Mister_Duke3d'}));
     }
+    if (!items.any((item) => item.handler == 'physical_disc_cores')) {
+      items.add(InstallCenterItem.fromJson(const {
+        'id': 'physical_disc_cores',
+        'category': 'cores',
+        'type': 'core',
+        'handler': 'physical_disc_cores',
+        'name': 'Physical Disc Cores',
+        'author': 'Anime0t4ku',
+        'description': 'Adds experimental physical CD support to selected MiSTer cores using compatible external USB CD/DVD drives. This is a work in progress: compatibility and performance vary by drive, and PSX may stutter on many devices. Performance will improve over time, with more cores planned.',
+      }));
+    }
     items.sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
 
     return InstallCenterCatalog(
@@ -264,10 +283,23 @@ class InstallCenterService {
     bool checkLatest = false,
   }) async {
     final statuses = <String, InstallCenterStatus>{};
-    for (final item in items) {
-      statuses[item.id] = await checkStatus(item, checkLatest: checkLatest);
+    try {
+      if (checkLatest && connectionService.isConnected) {
+        final candidates = items.map((item) => _downloaderDatabaseForHandler(item.handler)).whereType<DownloaderDatabase>().toSet().toList();
+        if (items.any((item) => item.handler == 'zaparoo_frontend' || item.handler == 'zaparoo')) candidates.add(DownloaderActions.zaparoo);
+        final databases = <DownloaderDatabase>[];
+        for (final database in candidates.toSet()) {
+          if (await _downloaderActions.isConfigured(database)) databases.add(database);
+        }
+        if (databases.isNotEmpty) _batchDownloaderUpdates = await _downloaderActions.checkForUpdates(databases);
+      }
+      for (final item in items) {
+        statuses[item.id] = await checkStatus(item, checkLatest: checkLatest);
+      }
+      return statuses;
+    } finally {
+      _batchDownloaderUpdates = null;
     }
-    return statuses;
   }
 
   Future<InstallCenterStatus> checkStatus(
@@ -445,7 +477,8 @@ class InstallCenterService {
   Future<_ScriptUpdateStatus> _checkDownloaderScriptUpdate(
     DownloaderDatabase database,
   ) async {
-    final updateAvailable = await _downloaderActions.checkForUpdate(database, null);
+    final updateAvailable = _batchDownloaderUpdates?[database.id] ??
+        await _downloaderActions.checkForUpdate(database, null);
     return _ScriptUpdateStatus(
       installedVersion: '',
       latestVersion: '',
@@ -605,6 +638,40 @@ class InstallCenterService {
     String handler, {
     required bool checkLatest,
   }) async {
+    final database = _downloaderDatabaseForHandler(handler);
+    if (database == null) return _checkExtraStatusLegacy(handler, checkLatest: checkLatest);
+
+    final base = handler == 'physical_disc_cores'
+        ? await _checkPhysicalDiscBaseStatus()
+        : await _checkExtraStatusLegacy(handler, checkLatest: false);
+    final configured = await _downloaderActions.isConfigured(database);
+    final manual = base.installed && !configured;
+    final update = manual || (checkLatest && configured &&
+        (_batchDownloaderUpdates?[database.id] ?? await _downloaderActions.checkForUpdate(database, null)));
+    final missingPhysicalIni = handler == 'physical_disc_cores' && base.installed && configured && !(base.extra['physical_ini_present'] == true);
+    final kind = update
+        ? InstallCenterStatusKind.updateAvailable
+        : base.kind == InstallCenterStatusKind.partial
+            ? InstallCenterStatusKind.partial
+            : base.installed
+                ? InstallCenterStatusKind.installed
+                : InstallCenterStatusKind.notInstalled;
+    return InstallCenterStatus(
+      kind: kind,
+      installed: base.installed,
+      updateAvailable: update,
+      installEnabled: !base.installed || update || missingPhysicalIni,
+      uninstallEnabled: base.installed || configured,
+      statusText: manual ? 'Manual install found' : missingPhysicalIni ? 'MiSTer.ini entry missing' : update ? 'Update available' : base.installed ? 'Installed' : 'Not installed',
+      latestError: base.latestError,
+      extra: {...base.extra, 'configured': configured, 'install_label': manual ? 'Migrate / Update' : missingPhysicalIni ? 'Add INI Entry' : update ? 'Update' : 'Install'},
+    );
+  }
+
+  Future<InstallCenterStatus> _checkExtraStatusLegacy(
+    String handler, {
+    required bool checkLatest,
+  }) async {
     try {
       if (handler == '3s_arm') {
         final status = await _extrasActions.get3sxStatus(checkLatest: checkLatest);
@@ -635,10 +702,7 @@ class InstallCenterService {
         'zaparoo_frontend' =>
           await _checkZaparooFrontendStatus(checkLatest: checkLatest),
         'retroachievement_cores' =>
-          await _checkDownloaderExtraStatus(
-            DownloaderActions.retroAchievements,
-            checkLatest: checkLatest,
-          ),
+          await _desktopExtrasActions.getRaCoresStatus(checkLatest: false),
         'mister_quake' =>
           await _checkMisterQuakeStatus(checkLatest: checkLatest),
         'dreamster' =>
@@ -698,10 +762,8 @@ class InstallCenterService {
     var latestError = '';
     if (base.installed && checkLatest) {
       try {
-        updateAvailable = await _downloaderActions.checkForUpdate(
-          DownloaderActions.zaparoo,
-          null,
-        );
+        updateAvailable = _batchDownloaderUpdates?[DownloaderActions.zaparoo.id] ??
+            await _downloaderActions.checkForUpdate(DownloaderActions.zaparoo, null);
       } catch (e) {
         latestError = e.toString();
       }
@@ -735,6 +797,71 @@ class InstallCenterService {
       editConfigEnabled: false,
       uninstallEnabled: false,
     );
+  }
+
+  DownloaderDatabase? _downloaderDatabaseForHandler(String handler) => switch (handler) {
+    '3s_arm' || '3sx_mister' => DownloaderActions.threeSArm,
+    'dreamster' => DownloaderActions.dreamster,
+    'mister_duke3d' => DownloaderActions.duke3d,
+    'megavgmdrive' => DownloaderActions.megaVgmDrive,
+    'mister_quake' => DownloaderActions.misterQuake,
+    'mms2_gb_core' => DownloaderActions.mms2Gb,
+    'paprium_megadrive' => DownloaderActions.paprium,
+    'sonic_mania_mister' => DownloaderActions.sonicMania,
+    'physical_disc_cores' => DownloaderActions.physicalDisc,
+    'retroachievement_cores' => DownloaderActions.retroAchievements,
+    _ => null,
+  };
+
+  Future<InstallCenterStatus> _checkPhysicalDiscBaseStatus() async {
+    final files = await connectionService.runCommand(
+      "for f in '/media/fat/MiSTer_Physical-CD' '/media/fat/_Physical Disc Cores/CDi.mgl' '/media/fat/_Physical Disc Cores/Cores/CDi.rbf' '/media/fat/_Physical Disc Cores/MegaCD.mgl' '/media/fat/_Physical Disc Cores/PSX.mgl' '/media/fat/_Physical Disc Cores/Saturn.mgl' '/media/fat/_Physical Disc Cores/TurboGrafx16-CD.mgl'; do [ -e \"\$f\" ] && echo x; done",
+    );
+    final count = RegExp(r'^x$', multiLine: true).allMatches(files.message).length;
+    final ini = await connectionService.runCommand(
+      "awk 'BEGIN{s=0;ok=0} /^[ \\t]*\\[CD-\\*\\]/{s=1;next} /^[ \\t]*\\[/{s=0} s && /^[ \\t]*main[ \\t]*=[ \\t]*MiSTer_Physical-CD([ \\t]*[;#].*)?[ \\t]*\$/{ok=1} END{print ok ? \"yes\" : \"no\"}' /media/fat/MiSTer.ini 2>/dev/null",
+    );
+    return InstallCenterStatus(
+      kind: count == 0 ? InstallCenterStatusKind.notInstalled : count == 7 ? InstallCenterStatusKind.installed : InstallCenterStatusKind.partial,
+      installed: count > 0,
+      updateAvailable: false,
+      installEnabled: count < 7,
+      uninstallEnabled: count > 0,
+      statusText: count == 0 ? 'Not installed' : count == 7 ? 'Installed' : 'Missing files',
+      extra: {'physical_ini_present': ini.message.trim() == 'yes'},
+    );
+  }
+
+  Future<void> _ensurePhysicalDiscIni(void Function(String) log) async {
+    final command = "touch /media/fat/MiSTer.ini && awk 'BEGIN{s=0;done=0} /^[ \\t]*\\[CD-\\*\\]/{s=1;print;next} /^[ \\t]*\\[/{if(s&&!done){print \"main=MiSTer_Physical-CD\";done=1}s=0} {if(s && /^[ \\t]*main[ \\t]*=/){if(!done){print \"main=MiSTer_Physical-CD\";done=1}next} print} END{if(s&&!done)print \"main=MiSTer_Physical-CD\"; if(!done&&!s)print \"\\n[CD-*]\\nmain=MiSTer_Physical-CD\"}' /media/fat/MiSTer.ini > /media/fat/MiSTer.ini.mc && mv /media/fat/MiSTer.ini.mc /media/fat/MiSTer.ini";
+    final result = await connectionService.runCommand(command);
+    if (!result.success) throw Exception('Could not add Physical Disc Cores to MiSTer.ini.');
+    log('Added [CD-*] to MiSTer.ini.');
+  }
+
+  Future<void> _removePhysicalDiscIni(void Function(String) log) async {
+    await connectionService.runCommand("awk 'BEGIN{s=0} /^[ \\t]*\\[CD-\\*\\]/{s=1;next} /^[ \\t]*\\[/{s=0} !s{print}' /media/fat/MiSTer.ini > /media/fat/MiSTer.ini.mc && mv /media/fat/MiSTer.ini.mc /media/fat/MiSTer.ini");
+    log('Removed [CD-*] from MiSTer.ini.');
+  }
+
+  Future<void> _prepareDownloaderMigration(String handler, void Function(String) log) async {
+    final commands = <String, String>{
+      '3s_arm': "rm -f /media/fat/MiSTer_3S-ARM /media/fat/_Other/3S-ARM.rbf /media/fat/games/3s-arm/.mister_companion_version /media/fat/games/3sx/.mister_companion_version",
+      'dreamster': "rm -f /media/fat/Scripts/DreamSTer.sh /media/fat/minicast/load_fpga_bitstream /media/fat/minicast/mem_wc.ko /media/fat/minicast/minicast.elf /media/fat/minicast/polly2-rtl.rbf /media/fat/minicast/setup_hdmi /media/fat/minicast/.mister_companion_manifest.json",
+      'mister_duke3d': "rm -f /media/fat/Mister_duke3d /media/fat/_Other/DUKE3D.rbf /media/fat/games/DUKE3D/.mister_companion_version",
+      'megavgmdrive': "rm -f '/media/fat/_Custom Cores/MegaVGMDrive.mgl' '/media/fat/_Custom Cores/Cores/VGM_MD_MiSTer.rbf' /media/fat/Scripts/.config/MegaVGMDrive/release.json",
+      'mister_quake': "rm -f /media/fat/MiSTer_Quake /media/fat/_Other/Quake.rbf /media/fat/games/quake/.mister_companion_version",
+      'mms2_gb_core': "rm -f /media/fat/MMS2/Gameboy_*.rbf '/media/fat/Load GB-GBC Cartridge.mgl' /media/fat/config/MMS2_GB_Cart.CFG",
+      'paprium_megadrive': "rm -f '/media/fat/_Custom Cores/Cores'/MegaDrive_Paprium_*.rbf '/media/fat/_Custom Cores/PapriumMD.mgl'",
+      'sonic_mania_mister': "rm -f /media/fat/_Other/Sonic_Mania*.rbf /media/fat/MiSTer_SonicMania /media/fat/games/sonic-mania/.mister_companion_version",
+      'physical_disc_cores': "rm -f '/media/fat/MiSTer_Physical-CD' '/media/fat/_Physical Disc Cores/CDi.mgl' '/media/fat/_Physical Disc Cores/Cores/CDi.rbf' '/media/fat/_Physical Disc Cores/MegaCD.mgl' '/media/fat/_Physical Disc Cores/PSX.mgl' '/media/fat/_Physical Disc Cores/Saturn.mgl' '/media/fat/_Physical Disc Cores/TurboGrafx16-CD.mgl'",
+      'retroachievement_cores': "rm -rf /media/fat/_RA_Cores '/media/fat/_RA Cores' /media/fat/Scripts/.config/ra_cores; rm -f /media/fat/MiSTer_RA /media/fat/MiSTer_RA.ini /media/fat/achievement.wav",
+    };
+    final command = commands[handler];
+    if (command != null) {
+      log('Detected a manual installation; preparing it for Downloader...');
+      await connectionService.runCommand(command);
+    }
   }
 
   Future<DesktopExtraStatusResult> _checkDownloaderExtraStatus(
@@ -901,6 +1028,29 @@ class InstallCenterService {
       return _installRomItem(item, onLogLine, installPath: romInstallPath);
     }
 
+    final downloaderDatabase = _downloaderDatabaseForHandler(item.handler);
+    if (downloaderDatabase != null) {
+      final configured = await _downloaderActions.isConfigured(downloaderDatabase);
+      if (item.handler == 'physical_disc_cores' && configured) {
+        final physical = await _checkPhysicalDiscBaseStatus();
+        if (physical.installed && physical.extra['physical_ini_present'] != true) {
+          await _ensurePhysicalDiscIni(onLogLine);
+          return _successResult();
+        }
+      }
+      if (!configured) await _prepareDownloaderMigration(item.handler, onLogLine);
+      final result = await _downloaderActions.runOnly(downloaderDatabase, onLogLine);
+      if (result.success) {
+        if (item.handler == 'dreamster') await connectionService.runCommand('mkdir -p /media/fat/games/Dreamcast');
+        if (item.handler == 'retroachievement_cores') {
+          await _desktopExtrasActions.ensureRaCoresConfig(onLogLine);
+          await _ensureRaMisterIni(onLogLine);
+        }
+        if (item.handler == 'physical_disc_cores') await _ensurePhysicalDiscIni(onLogLine);
+      }
+      return result;
+    }
+
     if (item.handler == '3s_arm') {
       await _extrasActions.installOrUpdate3sx(onLogLine);
       return _successResult();
@@ -941,7 +1091,9 @@ class InstallCenterService {
 
   Future<StreamedCommandResult> uninstall(
     InstallCenterItem item,
-    void Function(String line) onLogLine,
+    void Function(String line) onLogLine, {
+    bool forceDownloader = false,
+  }
   ) async {
     if (!connectionService.isConnected) {
       return const StreamedCommandResult(
@@ -963,6 +1115,26 @@ class InstallCenterService {
 
     if (item.type == 'rom') {
       return _uninstallRomItem(item, onLogLine);
+    }
+
+    final downloaderDatabase = _downloaderDatabaseForHandler(item.handler);
+    if (downloaderDatabase != null) {
+      _lastDownloaderUninstallMissingDrives = false;
+      final configured = await _downloaderActions.isConfigured(downloaderDatabase);
+      if (!configured) {
+        await _prepareDownloaderMigration(item.handler, onLogLine);
+        await _downloaderActions.removeSection(downloaderDatabase);
+        if (item.handler == 'retroachievement_cores') await _removeRaMisterIni(onLogLine);
+        if (item.handler == 'physical_disc_cores') await _removePhysicalDiscIni(onLogLine);
+        return _successResult();
+      }
+      final result = await _downloaderActions.uninstall(downloaderDatabase, onLogLine, force: forceDownloader);
+      _lastDownloaderUninstallMissingDrives = result.error.startsWith('MISSING_DRIVES:');
+      if (result.success) {
+        if (item.handler == 'retroachievement_cores') await _removeRaMisterIni(onLogLine);
+        if (item.handler == 'physical_disc_cores') await _removePhysicalDiscIni(onLogLine);
+      }
+      return result;
     }
 
     if (item.handler == '3s_arm') {

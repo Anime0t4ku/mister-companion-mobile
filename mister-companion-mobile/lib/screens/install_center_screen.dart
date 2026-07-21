@@ -41,6 +41,7 @@ class _InstallCenterScreenState extends State<InstallCenterScreen> {
 
   bool _isLoading = false;
   bool _isRefreshing = false;
+  bool _checkingForUpdates = false;
   String _selectedCategory = 'all';
   String _searchText = '';
   String? _errorText;
@@ -128,6 +129,7 @@ class _InstallCenterScreenState extends State<InstallCenterScreen> {
 
     setState(() {
       _isRefreshing = true;
+      _checkingForUpdates = checkLatest;
       _errorText = null;
     });
 
@@ -149,6 +151,7 @@ class _InstallCenterScreenState extends State<InstallCenterScreen> {
       if (mounted) {
         setState(() {
           _isRefreshing = false;
+          _checkingForUpdates = false;
           _isLoading = false;
         });
       }
@@ -238,12 +241,18 @@ class _InstallCenterScreenState extends State<InstallCenterScreen> {
           imageUrl: _installCenterService.resolveThumbnailUrl(catalog, item),
           installCenterService: _installCenterService,
           connectionService: _connectionService,
+          onStatusChanged: (status) {
+            if (!mounted) return;
+            setState(() {
+              _statuses = {..._statuses, item.id: status};
+            });
+          },
         ),
       ),
     );
 
     if (changed == true && mounted) {
-      await _refreshSingleStatus(item, checkLatest: true);
+      await _refreshSingleStatus(item);
     }
   }
 
@@ -290,8 +299,14 @@ class _InstallCenterScreenState extends State<InstallCenterScreen> {
                       const SizedBox(height: 12),
                       _buildFilterRow(catalog),
                       const SizedBox(height: 12),
-                      if (_isRefreshing) const LinearProgressIndicator(),
-                      if (_isRefreshing) const SizedBox(height: 12),
+                      if (_isRefreshing) ...[
+                        const LinearProgressIndicator(),
+                        if (_checkingForUpdates) ...[
+                          const SizedBox(height: 8),
+                          const Text('Checking for updates...'),
+                        ],
+                        const SizedBox(height: 12),
+                      ],
                       ..._visibleItems(catalog).map(
                         (item) => _InstallCenterItemCard(
                           item: item,

@@ -113,11 +113,6 @@ class MiSTerSettingsService {
   Future<MiSTerSettingsLoadResult> loadSettings({
     String? preferredIniFile,
   }) async {
-    final ensureResult = await ensureMisterIniExists();
-    if (!ensureResult.success) {
-      throw Exception(ensureResult.message);
-    }
-
     final iniFiles = await scanRemoteIniFiles();
     if (iniFiles.isEmpty) {
       throw Exception('No MiSTer.ini or MiSTer_*.ini files found.');
@@ -145,7 +140,7 @@ class MiSTerSettingsService {
       fonts: fonts,
       iniFiles: iniFiles,
       selectedIniFile: selectedIniFile,
-      notice: ensureResult.message,
+      notice: '',
     );
   }
 
@@ -162,23 +157,14 @@ class MiSTerSettingsService {
       return const ConnectionResult(success: true, message: '');
     }
 
-    final defaultText = await downloadDefaultMisterIni();
-    final writeResult = await _connectionService.uploadText(
-      text: defaultText,
-      remotePath: misterIniPath,
-      createDirectories: false,
-    );
-
-    if (!writeResult.success) {
-      return ConnectionResult(
-        success: false,
-        message: writeResult.message,
-      );
-    }
-
+    // Never create or replace MiSTer.ini as a side effect of a status/read
+    // operation. Android can briefly retain a stale SSH connection while the
+    // app resumes, which may produce an empty directory listing. Treat that as
+    // a read failure; defaults may only be written by restoreDefaults() after
+    // explicit user confirmation.
     return const ConnectionResult(
-      success: true,
-      message: 'MiSTer.ini was missing, so it was created from the default template.',
+      success: false,
+      message: 'MiSTer.ini was not found. It was not created automatically.',
     );
   }
 
@@ -187,13 +173,18 @@ class MiSTerSettingsService {
       return const [];
     }
 
-    final result = await _connectionService.runCommand(
-      'cd /media/fat 2>/dev/null || exit 0; for f in MiSTer.ini MiSTer_*.ini; do [ -f "\$f" ] && echo "\$f"; done',
-    );
-
-    if (!result.success || result.message.trim().isEmpty) {
-      return const [];
+    ConnectionResult? result;
+    for (var attempt = 0; attempt < 3; attempt++) {
+      result = await _connectionService.runCommand(
+        'cd /media/fat 2>/dev/null || exit 0; for f in MiSTer.ini MiSTer_*.ini; do [ -f "\$f" ] && echo "\$f"; done',
+      );
+      if (result.success && result.message.trim().isNotEmpty) break;
+      if (attempt < 2) {
+        await Future<void>.delayed(Duration(milliseconds: 300 * (attempt + 1)));
+      }
     }
+
+    if (result == null || !result.success || result.message.trim().isEmpty) return const [];
 
     final files = <String>[];
     for (final rawLine in result.message.split('\n')) {
@@ -291,11 +282,6 @@ class MiSTerSettingsService {
     MiSTerSettings settings, {
     required String iniFile,
   }) async {
-    final ok = await ensureMisterIniExists();
-    if (!ok.success) {
-      throw Exception(ok.message);
-    }
-
     final filename = normalizeIniFilename(iniFile);
     if (filename.isEmpty) {
       throw Exception('Invalid INI filename.');

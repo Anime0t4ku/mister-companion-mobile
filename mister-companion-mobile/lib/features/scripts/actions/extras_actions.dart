@@ -1591,6 +1591,15 @@ hardcore=0
     return statuses;
   }
 
+  Future<void> ensureRaCoresConfig(void Function(String line) log) async {
+    if (await _pathExists('/media/fat/retroachievements.cfg')) {
+      log('Keeping existing /media/fat/retroachievements.cfg');
+      return;
+    }
+    await _writeRemoteText('/media/fat/retroachievements.cfg', _raDefaultConfig);
+    log('Created default /media/fat/retroachievements.cfg');
+  }
+
   Future<bool> _isRaCoresFullyInstalled() async {
     if (!await _isRaBaseInstalled()) return false;
     final statuses = await getRaCoreComponentStatuses();

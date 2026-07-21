@@ -21,6 +21,7 @@ class InstallCenterItemScreen extends StatefulWidget {
   final String imageUrl;
   final InstallCenterService installCenterService;
   final ConnectionService connectionService;
+  final ValueChanged<InstallCenterStatus>? onStatusChanged;
 
   const InstallCenterItemScreen({
     super.key,
@@ -30,6 +31,7 @@ class InstallCenterItemScreen extends StatefulWidget {
     required this.imageUrl,
     required this.installCenterService,
     required this.connectionService,
+    this.onStatusChanged,
   });
 
   @override
@@ -50,7 +52,9 @@ class _InstallCenterItemScreenState extends State<InstallCenterItemScreen> {
     super.initState();
     _status = widget.initialStatus;
     _selectedRomInstallPath = _romInitialPath();
-    _refreshStatus(checkLatest: true);
+    // Opening an item should be immediate. Update checks remain available from
+    // the toolbar and the explicit "Check for Updates" action.
+    _refreshStatus();
   }
 
   Future<void> _refreshStatus({bool checkLatest = false}) async {
@@ -68,6 +72,7 @@ class _InstallCenterItemScreenState extends State<InstallCenterItemScreen> {
           _selectedRomInstallPath = status.installPath;
         }
       });
+      widget.onStatusChanged?.call(status);
       if (checkLatest && status.latestError.trim().isNotEmpty) {
         _showMessage(status.latestError);
       }
@@ -118,6 +123,25 @@ class _InstallCenterItemScreenState extends State<InstallCenterItemScreen> {
       taskRunner: (onLogLine) {
         return widget.installCenterService.uninstall(widget.item, onLogLine);
       },
+    );
+    if (!mounted || !widget.installCenterService.takeDownloaderMissingDrivesError()) return;
+    final force = await showDialog<bool>(
+          context: context,
+          builder: (context) => AlertDialog(
+            title: const Text('External drive not connected'),
+            content: const Text('Downloader found installed files on a drive that is not connected. Reconnect the drive and retry to remove everything, or continue without that drive.'),
+            actions: [
+              TextButton(onPressed: () => Navigator.of(context).pop(false), child: const Text('Reconnect and Retry')),
+              FilledButton(onPressed: () => Navigator.of(context).pop(true), child: const Text('Continue Without Drive')),
+            ],
+          ),
+        ) ?? false;
+    if (!force || !mounted) return;
+    await _runTaskScreen(
+      title: '${labels.title} (Force)',
+      runningLabel: labels.running,
+      completedLabel: labels.completed,
+      taskRunner: (onLogLine) => widget.installCenterService.uninstall(widget.item, onLogLine, forceDownloader: true),
     );
   }
 
@@ -220,7 +244,7 @@ class _InstallCenterItemScreenState extends State<InstallCenterItemScreen> {
           false;
       if (!mounted) return;
       _changed = true;
-      await _refreshStatus(checkLatest: true);
+      await _refreshStatus();
       if (!success) _showMessage('$title finished with errors.');
     } finally {
       if (mounted) setState(() => _isActionBusy = false);
@@ -260,7 +284,7 @@ class _InstallCenterItemScreenState extends State<InstallCenterItemScreen> {
       }
       if (changed) {
         _changed = true;
-        await _refreshStatus(checkLatest: true);
+        await _refreshStatus();
       }
     } catch (e) {
       _showMessage(e.toString());
@@ -372,7 +396,7 @@ class _InstallCenterItemScreenState extends State<InstallCenterItemScreen> {
       values['debug'] = debug ? '1' : '0';
       await widget.installCenterService.writeRaCoresConfig(RaCoresConfig(values));
       _changed = true;
-      await _refreshStatus(checkLatest: true);
+      await _refreshStatus();
       _showMessage('RetroAchievement Cores config saved.');
     } finally {
       usernameController.dispose();
