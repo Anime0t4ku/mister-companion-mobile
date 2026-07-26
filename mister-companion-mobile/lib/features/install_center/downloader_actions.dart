@@ -7,6 +7,27 @@ class DownloaderDatabase {
   const DownloaderDatabase(this.id, this.url);
 }
 
+
+class DownloaderInstallState {
+  final bool installed;
+  final bool recognized;
+
+  const DownloaderInstallState({
+    required this.installed,
+    required this.recognized,
+  });
+}
+
+class DownloaderConfigurationState {
+  final bool configured;
+  final bool duplicate;
+
+  const DownloaderConfigurationState({
+    required this.configured,
+    required this.duplicate,
+  });
+}
+
 class DownloaderActions {
   static const String downloaderIni = '/media/fat/downloader.ini';
   static const String updateRequiredMessage =
@@ -65,6 +86,48 @@ class DownloaderActions {
 
   Future<bool> isConfigured(DownloaderDatabase database) async => (await _sectionLocations(database)).isNotEmpty;
 
+  Future<Map<String, DownloaderConfigurationState>> configurationStates(
+    List<DownloaderDatabase> databases,
+  ) async {
+    final unique = <String, DownloaderDatabase>{
+      for (final database in databases) database.id: database,
+    }.values.toList();
+    if (unique.isEmpty) return const {};
+
+    final commands = <String>[];
+    for (final database in unique) {
+      final header = _quote('[${database.id}]');
+      final id = _quote(database.id);
+      commands.add(
+        "count=0; for f in $_iniFiles; do [ -f \"\$f\" ] || continue; "
+        "n=\$(awk -v h=$header '{ line=\$0; sub(/^[ \t]+/,\"\",line); if (index(line,h)==1 && (length(line)==length(h) || substr(line,length(h)+1,1) ~ /[ \t;#]/)) c++ } END{print c+0}' \"\$f\"); "
+        "count=\$((count+n)); done; printf '%s\t%s\n' $id \"\$count\"",
+      );
+    }
+
+    final result = await connectionService.runCommand(commands.join('; '));
+    if (!result.success) {
+      throw Exception(result.message.isNotEmpty
+          ? result.message
+          : 'Unable to inspect Downloader configuration.');
+    }
+
+    final counts = <String, int>{};
+    for (final line in result.message.split(RegExp(r'[\r\n]+'))) {
+      final parts = line.split('\t');
+      if (parts.length != 2) continue;
+      counts[parts[0].trim()] = int.tryParse(parts[1].trim()) ?? 0;
+    }
+
+    return {
+      for (final database in unique)
+        database.id: DownloaderConfigurationState(
+          configured: (counts[database.id] ?? 0) > 0,
+          duplicate: (counts[database.id] ?? 0) > 1,
+        ),
+    };
+  }
+
   Future<void> ensureConfigured(DownloaderDatabase database, {String? filter}) async {
     final locations = await _sectionLocations(database);
     if (locations.isNotEmpty) return;
@@ -115,13 +178,92 @@ class DownloaderActions {
   Future<bool> checkForUpdate(DownloaderDatabase database, void Function(String line)? onProgress) async =>
       (await checkForUpdates([database], onProgress: onProgress))[database.id] ?? false;
 
+  Future<Map<String, DownloaderInstallState>> inspectInstallationStates(
+    List<DownloaderDatabase> databases,
+  ) async {
+    final unique = <String, DownloaderDatabase>{
+      for (final database in databases) database.id: database,
+    }.values.toList();
+    if (unique.isEmpty) return const {};
+
+    final filtered = _hasPatchVersion(await _version());
+    final args = <String>['--check', if (filtered) ...unique.map((e) => e.id)];
+    final result = await connectionService.runCommandStream(
+      command: '${_command(args)} 2>&1',
+      onStdoutLine: (_) {},
+      onStderrLine: (_) {},
+    );
+    if (!result.success) {
+      if (_isUnsupported(result)) throw Exception(updateRequiredMessage);
+      throw Exception(result.error.isNotEmpty
+          ? result.error
+          : 'Downloader installation check failed.');
+    }
+
+    final output = '${result.output}\n${result.error}';
+    return {
+      for (final database in unique)
+        database.id: _databaseInstallState(output, database.id),
+    };
+  }
+
+  DownloaderInstallState _databaseInstallState(String output, String id) {
+    final shortId = id.split('/').last.toLowerCase();
+    final normalizedShort = shortId.replaceAll(RegExp(r'[^a-z0-9]+'), '');
+    final aliases = <String>{id.toLowerCase(), shortId};
+    final relevant = <String>[];
+
+    for (final line in output.split(RegExp(r'\r?\n'))) {
+      final lowered = line.toLowerCase();
+      final normalizedLine = lowered.replaceAll(RegExp(r'[^a-z0-9]+'), '');
+      if (aliases.any(lowered.contains) ||
+          (normalizedShort.isNotEmpty && normalizedLine.contains(normalizedShort))) {
+        relevant.add(lowered);
+      }
+    }
+
+    final text = relevant.join('\n');
+    final notInstalled = [
+      'not installed',
+      "isn't installed",
+      'is not installed',
+      'missing installation',
+      'no installed files',
+      'installation missing',
+    ].any(text.contains);
+    final installed = !notInstalled && [
+      'installed',
+      'up to date',
+      'up-to-date',
+      'current',
+      'update available',
+      'outdated',
+      'not up to date',
+      'needs update',
+    ].any(text.contains);
+
+    return DownloaderInstallState(
+      installed: installed,
+      recognized: text.isNotEmpty && (installed || notInstalled),
+    );
+  }
+
   bool _databaseNeedsUpdate(String output, String id) {
-    final lines = output.split('\n');
-    final index = lines.indexWhere((line) => line.contains(id.toLowerCase()));
+    final lines = output.split(RegExp(r'\r?\n'));
+    final shortId = id.split('/').last.toLowerCase();
+    final normalizedShort = shortId.replaceAll(RegExp(r'[^a-z0-9]+'), '');
+    final index = lines.indexWhere((line) {
+      final lowered = line.toLowerCase();
+      final normalizedLine = lowered.replaceAll(RegExp(r'[^a-z0-9]+'), '');
+      return lowered.contains(id.toLowerCase()) ||
+          lowered.contains(shortId) ||
+          (normalizedShort.isNotEmpty && normalizedLine.contains(normalizedShort));
+    });
     if (index < 0) return false;
     final end = index + 8 < lines.length ? index + 8 : lines.length;
-    final relevant = lines.sublist(index, end).join('\n');
-    return ['update available', 'outdated', 'not up to date', 'needs update'].any(relevant.contains);
+    final relevant = lines.sublist(index, end).join('\n').toLowerCase();
+    return ['update available', 'outdated', 'not up to date', 'needs update']
+        .any(relevant.contains);
   }
 
   Future<StreamedCommandResult> runOnly(DownloaderDatabase database, void Function(String line) onLogLine) async {

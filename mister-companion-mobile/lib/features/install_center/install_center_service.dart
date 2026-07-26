@@ -95,6 +95,8 @@ class InstallCenterService {
   late final DreamsterActions _dreamsterActions;
   late final MisterDuke3dActions _misterDuke3dActions;
   Map<String, bool>? _batchDownloaderUpdates;
+  Map<String, DownloaderInstallState>? _batchDownloaderInstallStates;
+  Map<String, DownloaderConfigurationState>? _batchDownloaderConfigurations;
   bool _lastDownloaderUninstallMissingDrives = false;
 
   bool takeDownloaderMissingDrivesError() {
@@ -284,21 +286,54 @@ class InstallCenterService {
   }) async {
     final statuses = <String, InstallCenterStatus>{};
     try {
-      if (checkLatest && connectionService.isConnected) {
-        final candidates = items.map((item) => _downloaderDatabaseForHandler(item.handler)).whereType<DownloaderDatabase>().toSet().toList();
-        if (items.any((item) => item.handler == 'zaparoo_frontend' || item.handler == 'zaparoo')) candidates.add(DownloaderActions.zaparoo);
-        final databases = <DownloaderDatabase>[];
-        for (final database in candidates.toSet()) {
-          if (await _downloaderActions.isConfigured(database)) databases.add(database);
+      if (connectionService.isConnected) {
+        final candidates = items
+            .map((item) => _downloaderDatabaseForHandler(item.handler))
+            .whereType<DownloaderDatabase>()
+            .toSet()
+            .toList();
+        if (items.any((item) =>
+            item.handler == 'zaparoo_frontend' || item.handler == 'zaparoo')) {
+          candidates.add(DownloaderActions.zaparoo);
         }
-        if (databases.isNotEmpty) _batchDownloaderUpdates = await _downloaderActions.checkForUpdates(databases);
+
+        final uniqueCandidates = candidates.toSet().toList();
+        if (uniqueCandidates.isNotEmpty) {
+          try {
+            _batchDownloaderConfigurations =
+                await _downloaderActions.configurationStates(uniqueCandidates);
+          } catch (_) {
+            _batchDownloaderConfigurations = const {};
+          }
+
+          if (checkLatest) {
+            final configured = uniqueCandidates.where((database) {
+              final state = _batchDownloaderConfigurations?[database.id];
+              return state?.configured == true && state?.duplicate != true;
+            }).toList();
+            if (configured.isNotEmpty) {
+              _batchDownloaderUpdates =
+                  await _downloaderActions.checkForUpdates(configured);
+            }
+          } else {
+            try {
+              _batchDownloaderInstallStates = await _downloaderActions
+                  .inspectInstallationStates(uniqueCandidates);
+            } catch (_) {
+              _batchDownloaderInstallStates = const {};
+            }
+          }
+        }
       }
+
       for (final item in items) {
         statuses[item.id] = await checkStatus(item, checkLatest: checkLatest);
       }
       return statuses;
     } finally {
       _batchDownloaderUpdates = null;
+      _batchDownloaderInstallStates = null;
+      _batchDownloaderConfigurations = null;
     }
   }
 
@@ -644,27 +679,81 @@ class InstallCenterService {
     final base = handler == 'physical_disc_cores'
         ? await _checkPhysicalDiscBaseStatus()
         : await _checkExtraStatusLegacy(handler, checkLatest: false);
-    final configured = await _downloaderActions.isConfigured(database);
+    final configuration = _batchDownloaderConfigurations?[database.id];
+    if (configuration?.duplicate == true) {
+      throw Exception(
+        "The Downloader database '${database.id}' is registered more than once. "
+        'Remove the duplicate section before continuing.',
+      );
+    }
+    final configured = configuration?.configured ??
+        await _downloaderActions.isConfigured(database);
     final manual = base.installed && !configured;
-    final update = manual || (checkLatest && configured &&
-        (_batchDownloaderUpdates?[database.id] ?? await _downloaderActions.checkForUpdate(database, null)));
-    final missingPhysicalIni = handler == 'physical_disc_cores' && base.installed && configured && !(base.extra['physical_ini_present'] == true);
+
+    DownloaderInstallState? downloaderState;
+    if (!checkLatest && !manual) {
+      downloaderState = _batchDownloaderInstallStates?[database.id];
+      if (downloaderState == null) {
+        try {
+          downloaderState = (await _downloaderActions
+              .inspectInstallationStates([database]))[database.id];
+        } catch (_) {}
+      }
+    }
+
+    final installed = downloaderState?.recognized == true
+        ? downloaderState!.installed
+        : base.installed;
+    final update = manual ||
+        (checkLatest &&
+            configured &&
+            (_batchDownloaderUpdates?[database.id] ??
+                await _downloaderActions.checkForUpdate(database, null)));
+    final missingPhysicalIni = handler == 'physical_disc_cores' &&
+        installed &&
+        configured &&
+        !(base.extra['physical_ini_present'] == true);
+    final preservePartial = downloaderState?.recognized != true &&
+        base.kind == InstallCenterStatusKind.partial;
     final kind = update
         ? InstallCenterStatusKind.updateAvailable
-        : base.kind == InstallCenterStatusKind.partial
+        : preservePartial
             ? InstallCenterStatusKind.partial
-            : base.installed
+            : installed
                 ? InstallCenterStatusKind.installed
                 : InstallCenterStatusKind.notInstalled;
+    final installLabel = manual
+        ? 'Migrate / Update'
+        : missingPhysicalIni
+            ? 'Add INI Entry'
+            : update
+                ? 'Update'
+                : installed
+                    ? 'Installed'
+                    : 'Install';
     return InstallCenterStatus(
       kind: kind,
-      installed: base.installed,
+      installed: installed,
       updateAvailable: update,
-      installEnabled: !base.installed || update || missingPhysicalIni,
-      uninstallEnabled: base.installed || configured,
-      statusText: manual ? 'Manual install found' : missingPhysicalIni ? 'MiSTer.ini entry missing' : update ? 'Update available' : base.installed ? 'Installed' : 'Not installed',
+      installEnabled: !installed || update || missingPhysicalIni || preservePartial,
+      uninstallEnabled: installed || configured || manual,
+      statusText: manual
+          ? 'Manual install found'
+          : missingPhysicalIni
+              ? 'MiSTer.ini entry missing'
+              : update
+                  ? 'Update available'
+                  : preservePartial
+                      ? 'Missing files'
+                      : installed
+                          ? 'Installed'
+                          : 'Not installed',
       latestError: base.latestError,
-      extra: {...base.extra, 'configured': configured, 'install_label': manual ? 'Migrate / Update' : missingPhysicalIni ? 'Add INI Entry' : update ? 'Update' : 'Install'},
+      extra: {
+        ...base.extra,
+        'configured': configured,
+        'install_label': installLabel,
+      },
     );
   }
 
@@ -849,7 +938,7 @@ class InstallCenterService {
       '3s_arm': "rm -f /media/fat/MiSTer_3S-ARM /media/fat/_Other/3S-ARM.rbf /media/fat/games/3s-arm/.mister_companion_version /media/fat/games/3sx/.mister_companion_version",
       'dreamster': "rm -f /media/fat/Scripts/DreamSTer.sh /media/fat/minicast/load_fpga_bitstream /media/fat/minicast/mem_wc.ko /media/fat/minicast/minicast.elf /media/fat/minicast/polly2-rtl.rbf /media/fat/minicast/setup_hdmi /media/fat/minicast/.mister_companion_manifest.json",
       'mister_duke3d': "rm -f /media/fat/Mister_duke3d /media/fat/_Other/DUKE3D.rbf /media/fat/games/DUKE3D/.mister_companion_version",
-      'megavgmdrive': "rm -f '/media/fat/_Custom Cores/MegaVGMDrive.mgl' '/media/fat/_Custom Cores/Cores/VGM_MD_MiSTer.rbf' /media/fat/Scripts/.config/MegaVGMDrive/release.json",
+      'megavgmdrive': "rm -f '/media/fat/_Custom Cores/MegaVGMDrive.mgl' '/media/fat/_Custom Cores/Cores/VGM_MD_MiSTer.rbf' '/media/fat/_Custom Cores/Cores'/MegaVGMdrive_MiSTer*.rbf /media/fat/Scripts/.config/MegaVGMDrive/release.json",
       'mister_quake': "rm -f /media/fat/MiSTer_Quake /media/fat/_Other/Quake.rbf /media/fat/games/quake/.mister_companion_version",
       'mms2_gb_core': "rm -f /media/fat/MMS2/Gameboy_*.rbf '/media/fat/Load GB-GBC Cartridge.mgl' /media/fat/config/MMS2_GB_Cart.CFG",
       'paprium_megadrive': "rm -f '/media/fat/_Custom Cores/Cores'/MegaDrive_Paprium_*.rbf '/media/fat/_Custom Cores/PapriumMD.mgl'",
@@ -1254,7 +1343,12 @@ class InstallCenterService {
   }
 
   Future<InstallCenterStatus> _checkMegaVgmDriveStatus({required bool checkLatest}) async {
-    final rbfExists = await _pathExists(_megaVgmDriveRbfPath);
+    final rbfResult = await connectionService.runCommand(
+      "find ${_quote(_megaVgmDriveCoresDir)} -maxdepth 1 -type f "
+      "\\( -name 'VGM_MD_MiSTer.rbf' -o -name 'MegaVGMdrive_MiSTer*.rbf' \\) "
+      '-print -quit 2>/dev/null',
+    );
+    final rbfExists = rbfResult.success && rbfResult.message.trim().isNotEmpty;
     final mglExists = await _pathExists(_megaVgmDriveMglPath);
     final installed = rbfExists && mglExists;
     final partial = (rbfExists || mglExists) && !installed;
