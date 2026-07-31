@@ -37,7 +37,14 @@ class ManualsService {
       : connectionService = connectionService ?? ConnectionService.instance;
 
   static const String cifsDocsRoot = '/media/fat/cifs/docs';
+  static const String usbDocsRoot = '/media/usb0/docs';
   static const String localDocsRoot = '/media/fat/docs';
+
+  static const List<String> _docsRoots = <String>[
+    cifsDocsRoot,
+    usbDocsRoot,
+    localDocsRoot,
+  ];
 
   final ConnectionService connectionService;
 
@@ -45,49 +52,66 @@ class ManualsService {
     return "'${value.replaceAll("'", "'\"'\"'")}'";
   }
 
-  Future<String> _resolveDocsRoot() async {
-    if (!connectionService.isConnected) return '';
-
-    final result = await connectionService.runCommand(
-      'if [ -d ${_quote(cifsDocsRoot)} ]; then '
-      'printf %s ${_quote(cifsDocsRoot)}; '
-      'elif [ -d ${_quote(localDocsRoot)} ]; then '
-      'printf %s ${_quote(localDocsRoot)}; fi',
-    );
-
-    if (!result.success) return '';
-    return result.message.trim();
+  String _scanCommand({String? systemName}) {
+    final commands = <String>[];
+    for (var index = 0; index < _docsRoots.length; index++) {
+      final root = _docsRoots[index];
+      final directory = systemName == null ? root : '$root/$systemName';
+      final minDepth = systemName == null ? 2 : 1;
+      commands.add(
+        'if [ -d ${_quote(directory)} ]; then '
+        "find ${_quote(directory)} -mindepth $minDepth -type f -iname '*.pdf' "
+        "-printf '$index\t%P\n' 2>/dev/null; fi",
+      );
+    }
+    return commands.join('; ');
   }
 
   Future<List<ManualSystem>> scanSystems() async {
-    final root = await _resolveDocsRoot();
-    if (root.isEmpty) return const <ManualSystem>[];
+    if (!connectionService.isConnected) return const <ManualSystem>[];
 
-    final result = await connectionService.runCommand(
-      "find ${_quote(root)} -mindepth 2 -type f -iname '*.pdf' -printf '%P\\n' 2>/dev/null",
-    );
-
+    final result = await connectionService.runCommand(_scanCommand());
     if (!result.success) {
       throw Exception(result.message.isEmpty
           ? 'Unable to scan manuals.'
           : result.message);
     }
 
-    final counts = <String, int>{};
-    for (final rawLine in result.message.split('\n')) {
-      final relativePath = rawLine.trim().replaceFirst(RegExp(r'^/+'), '');
-      final separator = relativePath.indexOf('/');
+    final manualsByKey = <String, String>{};
+    for (final rawLine in result.message.split(RegExp(r'\r\n|\n|\r'))) {
+      final separator = rawLine.indexOf('\t');
       if (separator <= 0) continue;
 
-      final system = relativePath.substring(0, separator).trim();
-      if (system.isEmpty) continue;
-      counts[system] = (counts[system] ?? 0) + 1;
+      final sourceIndex = int.tryParse(rawLine.substring(0, separator));
+      if (sourceIndex == null || sourceIndex >= _docsRoots.length) continue;
+
+      final relativePath = rawLine
+          .substring(separator + 1)
+          .trim()
+          .replaceFirst(RegExp(r'^/+'), '');
+      final systemSeparator = relativePath.indexOf('/');
+      if (systemSeparator <= 0) continue;
+
+      final system = relativePath.substring(0, systemSeparator).trim();
+      final manualPath = relativePath.substring(systemSeparator + 1).trim();
+      if (system.isEmpty || manualPath.isEmpty) continue;
+
+      final key = '${system.toLowerCase()}/${manualPath.toLowerCase()}';
+      manualsByKey.putIfAbsent(key, () => system);
+    }
+
+    final counts = <String, int>{};
+    final displayNames = <String, String>{};
+    for (final system in manualsByKey.values) {
+      final key = system.toLowerCase();
+      displayNames.putIfAbsent(key, () => system);
+      counts[key] = (counts[key] ?? 0) + 1;
     }
 
     final systems = counts.entries
         .map(
           (entry) => ManualSystem(
-            name: entry.key,
+            name: displayNames[entry.key]!,
             manualCount: entry.value,
           ),
         )
@@ -98,43 +122,51 @@ class ManualsService {
   }
 
   Future<List<ManualDocument>> scanManuals(String systemName) async {
-    final root = await _resolveDocsRoot();
-    if (root.isEmpty) return const <ManualDocument>[];
+    if (!connectionService.isConnected) return const <ManualDocument>[];
 
-    final systemDirectory = '$root/$systemName';
     final result = await connectionService.runCommand(
-      "find ${_quote(systemDirectory)} -type f -iname '*.pdf' -printf '%P\\n' 2>/dev/null",
+      _scanCommand(systemName: systemName),
     );
-
     if (!result.success) {
       throw Exception(result.message.isEmpty
           ? 'Unable to scan manuals.'
           : result.message);
     }
 
-    final manuals = <ManualDocument>[];
-    for (final rawLine in result.message.split('\n')) {
-      final relativePath = rawLine.trim().replaceFirst(RegExp(r'^/+'), '');
+    final manualsByPath = <String, ManualDocument>{};
+    for (final rawLine in result.message.split(RegExp(r'\r\n|\n|\r'))) {
+      final separator = rawLine.indexOf('\t');
+      if (separator <= 0) continue;
+
+      final sourceIndex = int.tryParse(rawLine.substring(0, separator));
+      if (sourceIndex == null || sourceIndex >= _docsRoots.length) continue;
+
+      final relativePath = rawLine
+          .substring(separator + 1)
+          .trim()
+          .replaceFirst(RegExp(r'^/+'), '');
       if (relativePath.isEmpty ||
           !relativePath.toLowerCase().endsWith('.pdf')) {
         continue;
       }
 
-      final name = relativePath.split('/').last;
-      manuals.add(
-        ManualDocument(
-          name: name,
+      final key = relativePath.toLowerCase();
+      manualsByPath.putIfAbsent(
+        key,
+        () => ManualDocument(
+          name: relativePath.split('/').last,
           relativePath: relativePath,
-          remotePath: '$systemDirectory/$relativePath',
+          remotePath: '${_docsRoots[sourceIndex]}/$systemName/$relativePath',
         ),
       );
     }
 
-    manuals.sort(
-      (a, b) => a.relativePath
-          .toLowerCase()
-          .compareTo(b.relativePath.toLowerCase()),
-    );
+    final manuals = manualsByPath.values.toList()
+      ..sort(
+        (a, b) => a.relativePath
+            .toLowerCase()
+            .compareTo(b.relativePath.toLowerCase()),
+      );
     return manuals;
   }
 

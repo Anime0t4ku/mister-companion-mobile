@@ -54,7 +54,9 @@ class InstallCenterService {
   }
 
   bool supportsItemUpdateCheck(InstallCenterItem item) {
-    return item.type == 'script' && isSupportedScriptUpdateHandler(item.handler);
+    return item.type == 'script' &&
+        (isSupportedScriptUpdateHandler(item.handler) ||
+            _downloaderDatabaseForHandler(item.handler) != null);
   }
 
   static const String _megaVgmDriveRepo = 'dai-VGM/MegaVGMDrive';
@@ -97,6 +99,8 @@ class InstallCenterService {
   Map<String, bool>? _batchDownloaderUpdates;
   Map<String, DownloaderInstallState>? _batchDownloaderInstallStates;
   Map<String, DownloaderConfigurationState>? _batchDownloaderConfigurations;
+  bool _batchStatusRefreshActive = false;
+  Future<InstallCenterStatus>? _batchPhysicalDiscSupplementalStatus;
   bool _lastDownloaderUninstallMissingDrives = false;
 
   bool takeDownloaderMissingDrivesError() {
@@ -244,8 +248,17 @@ class InstallCenterService {
         'handler': 'physical_disc_cores',
         'name': 'Physical Disc Cores',
         'author': 'Anime0t4ku',
-        'description': 'Adds experimental physical CD support to selected MiSTer cores using compatible external USB CD/DVD drives. This is a work in progress: compatibility and performance vary by drive, and PSX may stutter on many devices. Performance will improve over time, with more cores planned.',
+        'description': 'Adds physical CD support to selected MiSTer cores using compatible external USB CD/DVD drives. Compatibility and performance may vary depending on the drive.',
       }));
+    }
+    if (!items.any((item) => item.handler == 'misterfin')) {
+      items.add(InstallCenterItem.fromJson(const {'id': 'misterfin', 'category': 'scripts', 'type': 'script', 'handler': 'misterfin', 'name': 'MiSTerFin', 'author': 'MiSTerFin project', 'description': 'MiSTerFin is a Jellyfin media client for MiSTer. It runs as ARM software from the Scripts menu on the standard menu core, uses the regular MiSTer framebuffer, and plays server-transcoded media through its bundled mplayer-arm.'}));
+    }
+    if (!items.any((item) => item.handler == 'user_profiles')) {
+      items.add(InstallCenterItem.fromJson(const {'id': 'user_profiles', 'category': 'scripts', 'type': 'script', 'handler': 'user_profiles', 'name': 'User Profiles', 'author': 'BertSVG', 'description': 'Adds user profiles to the MiSTer FPGA Project.'}));
+    }
+    if (!items.any((item) => item.handler == 'solarus')) {
+      items.add(InstallCenterItem.fromJson(const {'id': 'solarus', 'category': 'extras', 'type': 'extra', 'handler': 'solarus', 'name': 'Solarus', 'author': 'Solarus Team', 'description': 'A port of the Solarus 2D action-RPG engine to MiSTer FPGA, supporting Zelda-like games such as The Legend of Zelda: Mystery of Solarus DX, Ocean\'s Heart, Yarntown, and many more.'}));
     }
     items.sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
 
@@ -285,8 +298,13 @@ class InstallCenterService {
     bool checkLatest = false,
   }) async {
     final statuses = <String, InstallCenterStatus>{};
+    _batchStatusRefreshActive = true;
     try {
       if (connectionService.isConnected) {
+        if (items.any((item) => item.handler == 'physical_disc_cores')) {
+          _batchPhysicalDiscSupplementalStatus =
+              _checkPhysicalDiscSupplementalStatus();
+        }
         final candidates = items
             .map((item) => _downloaderDatabaseForHandler(item.handler))
             .whereType<DownloaderDatabase>()
@@ -326,14 +344,29 @@ class InstallCenterService {
         }
       }
 
-      for (final item in items) {
-        statuses[item.id] = await checkStatus(item, checkLatest: checkLatest);
+      const concurrency = 4;
+      for (var offset = 0; offset < items.length; offset += concurrency) {
+        final end = (offset + concurrency < items.length)
+            ? offset + concurrency
+            : items.length;
+        final batch = items.sublist(offset, end);
+        final results = await Future.wait(
+          batch.map(
+            (item) async => MapEntry(
+              item.id,
+              await checkStatus(item, checkLatest: checkLatest),
+            ),
+          ),
+        );
+        statuses.addEntries(results);
       }
       return statuses;
     } finally {
       _batchDownloaderUpdates = null;
       _batchDownloaderInstallStates = null;
       _batchDownloaderConfigurations = null;
+      _batchPhysicalDiscSupplementalStatus = null;
+      _batchStatusRefreshActive = false;
     }
   }
 
@@ -345,7 +378,7 @@ class InstallCenterService {
       return const InstallCenterStatus.needsConnection();
     }
 
-    if (item.type == 'script') {
+    if (item.type == 'script' && _downloaderDatabaseForHandler(item.handler) == null) {
       return _checkScriptStatus(item.handler, checkLatest: checkLatest);
     }
 
@@ -676,9 +709,6 @@ class InstallCenterService {
     final database = _downloaderDatabaseForHandler(handler);
     if (database == null) return _checkExtraStatusLegacy(handler, checkLatest: checkLatest);
 
-    final base = handler == 'physical_disc_cores'
-        ? await _checkPhysicalDiscBaseStatus()
-        : await _checkExtraStatusLegacy(handler, checkLatest: false);
     final configuration = _batchDownloaderConfigurations?[database.id];
     if (configuration?.duplicate == true) {
       throw Exception(
@@ -687,19 +717,44 @@ class InstallCenterService {
       );
     }
     final configured = configuration?.configured ??
-        await _downloaderActions.isConfigured(database);
-    final manual = base.installed && !configured;
+        (_batchStatusRefreshActive
+            ? false
+            : await _downloaderActions.isConfigured(database));
 
     DownloaderInstallState? downloaderState;
-    if (!checkLatest && !manual) {
+    if (!checkLatest) {
       downloaderState = _batchDownloaderInstallStates?[database.id];
-      if (downloaderState == null) {
+      if (downloaderState == null && !_batchStatusRefreshActive) {
         try {
           downloaderState = (await _downloaderActions
               .inspectInstallationStates([database]))[database.id];
         } catch (_) {}
       }
     }
+
+    final InstallCenterStatus base;
+    if (handler == 'physical_disc_cores') {
+      if (_batchStatusRefreshActive) {
+        base = await (_batchPhysicalDiscSupplementalStatus ??=
+            _checkPhysicalDiscSupplementalStatus());
+      } else if (configured) {
+        base = await _checkPhysicalDiscSupplementalStatus();
+      } else {
+        base = await _checkPhysicalDiscBaseStatus();
+      }
+    } else if (configured || _batchStatusRefreshActive) {
+      base = const InstallCenterStatus(
+        kind: InstallCenterStatusKind.notInstalled,
+        installed: false,
+        updateAvailable: false,
+        installEnabled: false,
+        uninstallEnabled: false,
+        statusText: 'Not installed',
+      );
+    } else {
+      base = await _checkExtraStatusLegacy(handler, checkLatest: false);
+    }
+    final manual = base.installed && !configured;
 
     final installed = downloaderState?.recognized == true
         ? downloaderState!.installed
@@ -708,7 +763,9 @@ class InstallCenterService {
         (checkLatest &&
             configured &&
             (_batchDownloaderUpdates?[database.id] ??
-                await _downloaderActions.checkForUpdate(database, null)));
+                (_batchStatusRefreshActive
+                    ? false
+                    : await _downloaderActions.checkForUpdate(database, null))));
     final missingPhysicalIni = handler == 'physical_disc_cores' &&
         installed &&
         configured &&
@@ -899,17 +956,39 @@ class InstallCenterService {
     'sonic_mania_mister' => DownloaderActions.sonicMania,
     'physical_disc_cores' => DownloaderActions.physicalDisc,
     'retroachievement_cores' => DownloaderActions.retroAchievements,
+    'misterfin' => DownloaderActions.misterFin,
+    'user_profiles' => DownloaderActions.userProfiles,
+    'solarus' => DownloaderActions.solarus,
     _ => null,
   };
 
+  Future<InstallCenterStatus> _checkPhysicalDiscSupplementalStatus() async {
+    final ini = await connectionService.runCommand(
+      r'''awk 'BEGIN{s=0;m=0;cd=0;menu=0;current=""} /^[ \t]*\[[^]]+\][ \t]*([;#].*)?$/{line=$0; sub(/^[ \t]*\[/,"",line); sub(/\].*$/,"",line); section=tolower(line); s=(section=="cd-*"); m=(section=="menu"); next} s && /^[ \t]*main[ \t]*=[ \t]*MiSTer_Physical-CD([ \t]*[;#].*)?[ \t]*$/{cd=1} m && /^[ \t]*main[ \t]*=/{line=$0; sub(/^[ \t]*/,"",line); if(current=="") current=line; value=line; sub(/^[^=]*=[ \t]*/,"",value); sub(/[ \t]*[;#].*$/,"",value); sub(/[ \t]*$/,"",value); if(value=="MiSTer_Physical-CD") menu=1} END{printf "%s\t%s\t%s\n", cd?"yes":"no", menu?"yes":"no", current}' /media/fat/MiSTer.ini 2>/dev/null''',
+    );
+    final parts = ini.message.trimRight().split('\t');
+    return InstallCenterStatus(
+      kind: InstallCenterStatusKind.notInstalled,
+      installed: false,
+      updateAvailable: false,
+      installEnabled: false,
+      uninstallEnabled: false,
+      statusText: 'Not installed',
+      extra: {
+        'physical_ini_present': parts.isNotEmpty && parts[0] == 'yes',
+        'auto_disc_detection_enabled': parts.length > 1 && parts[1] == 'yes',
+        'auto_disc_detection_current_main':
+            parts.length > 2 ? parts.sublist(2).join('\t') : '',
+      },
+    );
+  }
+
   Future<InstallCenterStatus> _checkPhysicalDiscBaseStatus() async {
     final files = await connectionService.runCommand(
-      "for f in '/media/fat/MiSTer_Physical-CD' '/media/fat/_Physical Disc Cores/CDi.mgl' '/media/fat/_Physical Disc Cores/Cores/CDi.rbf' '/media/fat/_Physical Disc Cores/MegaCD.mgl' '/media/fat/_Physical Disc Cores/PSX.mgl' '/media/fat/_Physical Disc Cores/Saturn.mgl' '/media/fat/_Physical Disc Cores/TurboGrafx16-CD.mgl'; do [ -e \"\$f\" ] && echo x; done",
+      r'''for f in '/media/fat/MiSTer_Physical-CD' '/media/fat/_Physical Disc Cores/CDi.mgl' '/media/fat/_Physical Disc Cores/Cores/CDi.rbf' '/media/fat/_Physical Disc Cores/MegaCD.mgl' '/media/fat/_Physical Disc Cores/PSX.mgl' '/media/fat/_Physical Disc Cores/Saturn.mgl' '/media/fat/_Physical Disc Cores/TurboGrafx16-CD.mgl'; do [ -e "$f" ] && echo x; done''',
     );
     final count = RegExp(r'^x$', multiLine: true).allMatches(files.message).length;
-    final ini = await connectionService.runCommand(
-      "awk 'BEGIN{s=0;ok=0} /^[ \\t]*\\[CD-\\*\\]/{s=1;next} /^[ \\t]*\\[/{s=0} s && /^[ \\t]*main[ \\t]*=[ \\t]*MiSTer_Physical-CD([ \\t]*[;#].*)?[ \\t]*\$/{ok=1} END{print ok ? \"yes\" : \"no\"}' /media/fat/MiSTer.ini 2>/dev/null",
-    );
+    final supplemental = await _checkPhysicalDiscSupplementalStatus();
     return InstallCenterStatus(
       kind: count == 0 ? InstallCenterStatusKind.notInstalled : count == 7 ? InstallCenterStatusKind.installed : InstallCenterStatusKind.partial,
       installed: count > 0,
@@ -917,8 +996,25 @@ class InstallCenterService {
       installEnabled: count < 7,
       uninstallEnabled: count > 0,
       statusText: count == 0 ? 'Not installed' : count == 7 ? 'Installed' : 'Missing files',
-      extra: {'physical_ini_present': ini.message.trim() == 'yes'},
+      extra: supplemental.extra,
     );
+  }
+
+  Future<bool> setAutoDiscDetectionEnabled(bool enabled) async {
+    if (!connectionService.isConnected) {
+      throw Exception('No active MiSTer connection.');
+    }
+    final command = enabled
+        ? r'''touch /media/fat/MiSTer.ini && awk 'BEGIN{inmenu=0;seen=0;written=0} /^[ \t]*\[[^]]+\]/{if(inmenu&&!written){print "main=MiSTer_Physical-CD";written=1} line=$0; name=line; sub(/^[ \t]*\[/,"",name); sub(/\].*$/,"",name); inmenu=(tolower(name)=="menu"); if(inmenu)seen=1; print; next} inmenu && /^[ \t]*main[ \t]*=/{if(!written){print "main=MiSTer_Physical-CD";written=1} next} {print} END{if(inmenu&&!written)print "main=MiSTer_Physical-CD"; else if(!seen)print "\n[menu]\nmain=MiSTer_Physical-CD"}' /media/fat/MiSTer.ini > /media/fat/MiSTer.ini.mc && mv /media/fat/MiSTer.ini.mc /media/fat/MiSTer.ini'''
+        : r'''awk 'BEGIN{inmenu=0} /^[ \t]*\[[^]]+\]/{line=$0; name=line; sub(/^[ \t]*\[/,"",name); sub(/\].*$/,"",name); inmenu=(tolower(name)=="menu"); print; next} inmenu && /^[ \t]*main[ \t]*=[ \t]*MiSTer_Physical-CD([ \t]*[;#].*)?[ \t]*$/{next} {print}' /media/fat/MiSTer.ini > /media/fat/MiSTer.ini.mc && mv /media/fat/MiSTer.ini.mc /media/fat/MiSTer.ini''';
+    final result = await connectionService.runCommand(command);
+    if (!result.success) {
+      throw Exception('Could not update Auto Disc Detection in MiSTer.ini.');
+    }
+    await connectionService.runCommand(
+      'echo "load_core /media/fat/menu.rbf" > /dev/MiSTer_cmd',
+    );
+    return true;
   }
 
   Future<void> _ensurePhysicalDiscIni(void Function(String) log) async {
@@ -1103,7 +1199,7 @@ class InstallCenterService {
       );
     }
 
-    if (item.type == 'script') {
+    if (item.type == 'script' && _downloaderDatabaseForHandler(item.handler) == null) {
       return _installScript(item.handler, onLogLine);
     }
 
@@ -1192,7 +1288,7 @@ class InstallCenterService {
       );
     }
 
-    if (item.type == 'script') {
+    if (item.type == 'script' && _downloaderDatabaseForHandler(item.handler) == null) {
       return _uninstallScript(item.handler, onLogLine);
     }
 

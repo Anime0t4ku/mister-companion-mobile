@@ -145,6 +145,40 @@ class _InstallCenterItemScreenState extends State<InstallCenterItemScreen> {
     );
   }
 
+  Future<void> _toggleAutoDiscDetection() async {
+    if (!widget.connectionService.isConnected || _isBusy) return;
+    final extra = _status?.extra ?? const <String, dynamic>{};
+    final enabled = extra['auto_disc_detection_enabled'] == true;
+    if (!enabled) {
+      final current = (extra['auto_disc_detection_current_main'] ?? '').toString().trim();
+      if (current.isNotEmpty &&
+          !RegExp(r'^main\s*=\s*MiSTer_Physical-CD(?:\s*[;#].*)?$', caseSensitive: false)
+              .hasMatch(current)) {
+        final replace = await _confirm(
+          title: 'Replace Existing Menu Setting?',
+          message: '''Auto Disc Detection requires replacing the current setting:
+
+$current
+
+Replace it with main=MiSTer_Physical-CD?''',
+          actionLabel: 'Replace',
+        );
+        if (!replace) return;
+      }
+    }
+
+    setState(() => _isActionBusy = true);
+    try {
+      await widget.installCenterService.setAutoDiscDetectionEnabled(!enabled);
+      _changed = true;
+      await _refreshStatus();
+    } catch (e) {
+      _showMessage(e.toString().replaceFirst('Exception: ', ''));
+    } finally {
+      if (mounted) setState(() => _isActionBusy = false);
+    }
+  }
+
   Future<void> _uploadMisterQuakePaks() async {
     final result = await FilePicker.platform.pickFiles(
       allowMultiple: true,
@@ -802,6 +836,14 @@ class _InstallCenterItemScreenState extends State<InstallCenterItemScreen> {
         actions.add(ScriptAction(label: 'Upload BIOS Files', onPressed: disabled || extra['upload_enabled'] != true ? null : _uploadDreamsterBios));
       } else if (item.handler == 'mister_duke3d') {
         actions.add(ScriptAction(label: 'Upload DUKE3D.GRP', onPressed: disabled || extra['upload_enabled'] != true ? null : _uploadMisterDuke3dGrp));
+      } else if (item.handler == 'physical_disc_cores') {
+        final autoEnabled = extra['auto_disc_detection_enabled'] == true;
+        actions.add(ScriptAction(
+          label: autoEnabled
+              ? 'Disable Auto Disc Detection'
+              : 'Enable Auto Disc Detection',
+          onPressed: disabled ? null : _toggleAutoDiscDetection,
+        ));
       }
       if (item.handler != 'zaparoo_frontend') {
         actions.add(ScriptAction(label: 'Uninstall', onPressed: disabled || status?.uninstallEnabled != true ? null : () => _uninstall()));

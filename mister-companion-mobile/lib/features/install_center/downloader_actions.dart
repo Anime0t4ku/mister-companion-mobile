@@ -50,10 +50,14 @@ class DownloaderActions {
   static const paprium = DownloaderDatabase('MultiDatabases/paprium', 'https://raw.githubusercontent.com/theypsilon/MultiDatabases_MiSTer/db/paprium/db.json');
   static const sonicMania = DownloaderDatabase('MultiDatabases/sonic-mania', 'https://raw.githubusercontent.com/theypsilon/MultiDatabases_MiSTer/db/sonic-mania/db.json');
   static const physicalDisc = DownloaderDatabase('MultiDatabases/physical-disc', 'https://raw.githubusercontent.com/theypsilon/MultiDatabases_MiSTer/db/physical-disc/db.json');
+  static const misterFin = DownloaderDatabase('MultiDatabases/misterfin', 'https://raw.githubusercontent.com/theypsilon/MultiDatabases_MiSTer/db/misterfin/db.json.zip');
+  static const userProfiles = DownloaderDatabase('BertSVG/MiSTer_FPGA_User_Profiles', 'https://raw.githubusercontent.com/BertSVG/MiSTer_FPGA_User_Profiles/db/db.json.zip');
+  static const solarus = DownloaderDatabase('MultiDatabases/solarus', 'https://raw.githubusercontent.com/theypsilon/MultiDatabases_MiSTer/db/solarus/db.json');
 
   static const managedDatabases = <DownloaderDatabase>[
     threeSArm, dreamster, duke3d, megaVgmDrive, misterQuake, mms2Gb,
-    paprium, sonicMania, physicalDisc, retroAchievements, zaparoo,
+    paprium, sonicMania, physicalDisc, misterFin, userProfiles, solarus,
+    retroAchievements, zaparoo,
   ];
 
   final ConnectionService connectionService;
@@ -142,41 +146,77 @@ class DownloaderActions {
   Future<String> _version() async {
     final result = await connectionService.runCommandStream(
       command: '${_command(const ['--version'])} 2>&1',
-      onStdoutLine: (_) {}, onStderrLine: (_) {},
+      onStdoutLine: (_) {},
+      onStderrLine: (_) {},
     );
-    if (!result.success || _isUnsupported(result)) throw Exception(updateRequiredMessage);
+    if (!result.success || _isUnsupported(result)) {
+      throw Exception(updateRequiredMessage);
+    }
     return '${result.output}\n${result.error}';
   }
 
-  bool _hasPatchVersion(String value) => RegExp(r'\d+\.\d+\.\d+').hasMatch(value);
   bool _supportsNativeUninstall(String value) {
     final match = RegExp(r'(\d+)\.(\d+)\.(\d+)').firstMatch(value);
     if (match == null) return false;
     final parts = [for (var i = 1; i <= 3; i++) int.parse(match.group(i)!)];
-    return parts[0] > 2 || (parts[0] == 2 && (parts[1] > 4 || (parts[1] == 4 && parts[2] >= 3)));
+    return parts[0] > 2 ||
+        (parts[0] == 2 &&
+            (parts[1] > 4 || (parts[1] == 4 && parts[2] >= 3)));
+  }
+
+  Future<StreamedCommandResult> _runCheck(
+    List<DownloaderDatabase> databases,
+  ) async {
+    final unique = <String, DownloaderDatabase>{
+      for (final database in databases) database.id: database,
+    }.values.toList();
+    final filteredArgs = <String>['--check', ...unique.map((e) => e.id)];
+    final versionCommand = _command(const ['--version']);
+    final filteredCommand = _command(filteredArgs);
+    final unfilteredCommand = _command(const ['--check']);
+    final command =
+        "version_output=\$($versionCommand 2>&1); version_status=\$?; "
+        "printf '%s\n' \"\$version_output\"; "
+        "if [ \"\$version_status\" -ne 0 ]; then exit \"\$version_status\"; fi; "
+        "if printf '%s\n' \"\$version_output\" | grep -Eq '[0-9]+\\.[0-9]+\\.[0-9]+'; "
+        "then $filteredCommand 2>&1; else $unfilteredCommand 2>&1; fi";
+    return connectionService.runCommandStream(
+      command: command,
+      onStdoutLine: (_) {},
+      onStderrLine: (_) {},
+    );
   }
 
   Future<Map<String, bool>> checkForUpdates(
     List<DownloaderDatabase> databases, {
     void Function(String line)? onProgress,
   }) async {
-    final filtered = _hasPatchVersion(await _version());
+    final unique = <String, DownloaderDatabase>{
+      for (final database in databases) database.id: database,
+    }.values.toList();
+    if (unique.isEmpty) return const {};
+
     onProgress?.call('Checking Downloader entries for updates...');
-    final args = <String>['--check', if (filtered) ...databases.map((e) => e.id)];
-    final result = await connectionService.runCommandStream(
-      command: '${_command(args)} 2>&1',
-      onStdoutLine: (_) {}, onStderrLine: (_) {},
-    );
+    final result = await _runCheck(unique);
     if (!result.success) {
       if (_isUnsupported(result)) throw Exception(updateRequiredMessage);
-      throw Exception(result.error.isNotEmpty ? result.error : 'Downloader update check failed.');
+      throw Exception(result.error.isNotEmpty
+          ? result.error
+          : 'Downloader update check failed.');
     }
     final output = '${result.output}\n${result.error}'.toLowerCase();
-    return {for (final database in databases) database.id: _databaseNeedsUpdate(output, database.id)};
+    return {
+      for (final database in unique)
+        database.id: _databaseNeedsUpdate(output, database.id),
+    };
   }
 
-  Future<bool> checkForUpdate(DownloaderDatabase database, void Function(String line)? onProgress) async =>
-      (await checkForUpdates([database], onProgress: onProgress))[database.id] ?? false;
+  Future<bool> checkForUpdate(
+    DownloaderDatabase database,
+    void Function(String line)? onProgress,
+  ) async =>
+      (await checkForUpdates([database], onProgress: onProgress))[database.id] ??
+      false;
 
   Future<Map<String, DownloaderInstallState>> inspectInstallationStates(
     List<DownloaderDatabase> databases,
@@ -186,10 +226,18 @@ class DownloaderActions {
     }.values.toList();
     if (unique.isEmpty) return const {};
 
-    final filtered = _hasPatchVersion(await _version());
-    final args = <String>['--check', if (filtered) ...unique.map((e) => e.id)];
+    final commands = <String>[];
+    for (final database in unique) {
+      final marker = '__MC_DB__${database.id}__';
+      commands.add(
+        "printf '%s\n' ${_quote(marker)}; "
+        "${_command(['--check', database.id])} 2>&1; "
+        "printf '%s\n' ${_quote('${marker}END')}",
+      );
+    }
+
     final result = await connectionService.runCommandStream(
-      command: '${_command(args)} 2>&1',
+      command: commands.join('; '),
       onStdoutLine: (_) {},
       onStderrLine: (_) {},
     );
@@ -203,26 +251,48 @@ class DownloaderActions {
     final output = '${result.output}\n${result.error}';
     return {
       for (final database in unique)
-        database.id: _databaseInstallState(output, database.id),
+        database.id: _databaseInstallState(
+          _markedDatabaseOutput(output, database.id),
+          database.id,
+          allowUnlabelledStatus: true,
+        ),
     };
   }
 
-  DownloaderInstallState _databaseInstallState(String output, String id) {
+  String _markedDatabaseOutput(String output, String id) {
+    final marker = '__MC_DB__${id}__';
+    final start = output.indexOf(marker);
+    if (start < 0) return '';
+    final contentStart = start + marker.length;
+    final end = output.indexOf('${marker}END', contentStart);
+    return output.substring(contentStart, end < 0 ? output.length : end);
+  }
+
+  DownloaderInstallState _databaseInstallState(
+    String output,
+    String id, {
+    bool allowUnlabelledStatus = false,
+  }) {
+    final lines = output.split(RegExp(r'\r\n|\n|\r'));
     final shortId = id.split('/').last.toLowerCase();
     final normalizedShort = shortId.replaceAll(RegExp(r'[^a-z0-9]+'), '');
     final aliases = <String>{id.toLowerCase(), shortId};
-    final relevant = <String>[];
-
-    for (final line in output.split(RegExp(r'\r?\n'))) {
+    final index = lines.indexWhere((line) {
       final lowered = line.toLowerCase();
       final normalizedLine = lowered.replaceAll(RegExp(r'[^a-z0-9]+'), '');
-      if (aliases.any(lowered.contains) ||
-          (normalizedShort.isNotEmpty && normalizedLine.contains(normalizedShort))) {
-        relevant.add(lowered);
-      }
+      return aliases.any(lowered.contains) ||
+          (normalizedShort.isNotEmpty && normalizedLine.contains(normalizedShort));
+    });
+
+    if (index < 0 && !allowUnlabelledStatus) {
+      return const DownloaderInstallState(installed: false, recognized: false);
     }
 
-    final text = relevant.join('\n');
+    final text = (index < 0
+            ? lines
+            : lines.sublist(index, index + 8 < lines.length ? index + 8 : lines.length))
+        .join('\n')
+        .toLowerCase();
     final notInstalled = [
       'not installed',
       "isn't installed",
@@ -249,7 +319,7 @@ class DownloaderActions {
   }
 
   bool _databaseNeedsUpdate(String output, String id) {
-    final lines = output.split(RegExp(r'\r?\n'));
+    final lines = output.split(RegExp(r'\r\n|\n|\r'));
     final shortId = id.split('/').last.toLowerCase();
     final normalizedShort = shortId.replaceAll(RegExp(r'[^a-z0-9]+'), '');
     final index = lines.indexWhere((line) {
