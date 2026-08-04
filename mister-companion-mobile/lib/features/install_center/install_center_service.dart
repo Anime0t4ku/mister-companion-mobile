@@ -102,6 +102,7 @@ class InstallCenterService {
   bool _batchStatusRefreshActive = false;
   Future<InstallCenterStatus>? _batchPhysicalDiscSupplementalStatus;
   bool _lastDownloaderUninstallMissingDrives = false;
+  final Map<String, List<String>> _downloaderMarkerCache = {};
 
   bool takeDownloaderMissingDrivesError() {
     final value = _lastDownloaderUninstallMissingDrives;
@@ -260,6 +261,12 @@ class InstallCenterService {
     if (!items.any((item) => item.handler == 'solarus')) {
       items.add(InstallCenterItem.fromJson(const {'id': 'solarus', 'category': 'extras', 'type': 'extra', 'handler': 'solarus', 'name': 'Solarus', 'author': 'Solarus Team', 'description': 'A port of the Solarus 2D action-RPG engine to MiSTer FPGA, supporting Zelda-like games such as The Legend of Zelda: Mystery of Solarus DX, Ocean\'s Heart, Yarntown, and many more.'}));
     }
+    if (!items.any((item) => item.handler == 'collection_launcher')) {
+      items.add(InstallCenterItem.fromJson(const {'id': 'collection_launcher', 'category': 'scripts', 'type': 'script', 'handler': 'collection_launcher', 'name': 'Collection Launcher', 'author': 'Anime0t4ku', 'description': 'Launch a GUI for user defined Game Collections.'}));
+    }
+    if (!items.any((item) => item.handler == 'mister_hifi')) {
+      items.add(InstallCenterItem.fromJson(const {'id': 'mister_hifi', 'category': 'scripts', 'type': 'script', 'handler': 'mister_hifi', 'name': 'MiSTer Hi-Fi', 'author': 'Anime0t4ku', 'description': 'A Music Player with lossless audio formats support for MiSTer FPGA.'}));
+    }
     items.sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
 
     return InstallCenterCatalog(
@@ -293,6 +300,124 @@ class InstallCenterService {
     return '';
   }
 
+
+  Future<Map<String, DownloaderInstallState>> _cheapDownloaderInstallationStates(
+    List<DownloaderDatabase> databases,
+  ) async {
+    final unique = <String, DownloaderDatabase>{
+      for (final database in databases) database.id: database,
+    }.values.toList();
+    if (unique.isEmpty) return const {};
+
+    final markerResults = await Future.wait<MapEntry<String, List<String>>>(unique.map((database) async {
+      final cached = _downloaderMarkerCache[database.id];
+      if (cached != null) return MapEntry(database.id, cached);
+      try {
+        final data = await _downloadBytes(database.url);
+        List<int> jsonBytes = data;
+        if (database.url.toLowerCase().endsWith('.zip')) {
+          final archive = ZipDecoder().decodeBytes(data);
+          final jsonFile = archive.files.firstWhere(
+            (file) => file.isFile && file.name.toLowerCase().endsWith('.json'),
+          );
+          jsonBytes = List<int>.from(jsonFile.content as List<int>);
+        }
+        final payload = jsonDecode(utf8.decode(jsonBytes));
+        if (payload is! Map) return MapEntry(database.id, const <String>[]);
+
+        final candidates = <String>[];
+        final files = payload['files'];
+        if (files is Map) {
+          candidates.addAll(files.keys.map((value) => value.toString()));
+        }
+        final archives = payload['archives'];
+        if (archives is Map) {
+          for (final value in archives.values) {
+            if (value is! Map) continue;
+            final summary = value['summary_inline'];
+            if (summary is! Map) continue;
+            final archiveFiles = summary['files'];
+            if (archiveFiles is Map) {
+              candidates.addAll(archiveFiles.keys.map((value) => value.toString()));
+            }
+          }
+        }
+
+        final seen = <String>{};
+        final cleaned = <String>[];
+        for (final raw in candidates) {
+          var path = raw.replaceAll('\\', '/').replaceFirst(RegExp(r'^/+'), '');
+          if (path.startsWith('media/fat/')) path = path.substring('media/fat/'.length);
+          if (path.isEmpty || !seen.add(path)) continue;
+          final name = path.split('/').last.toLowerCase();
+          if (const {'readme', 'readme.md', 'license', 'license.txt', 'changelog', 'changelog.md'}.contains(name)) {
+            continue;
+          }
+          if (name.endsWith('.example') ||
+              name.endsWith('.example.json') ||
+              name.endsWith('.sample') ||
+              name.endsWith('.sample.json')) {
+            continue;
+          }
+          cleaned.add(path);
+        }
+        if (cleaned.isEmpty) {
+          for (final raw in candidates) {
+            var path = raw.replaceAll('\\', '/').replaceFirst(RegExp(r'^/+'), '');
+            if (path.startsWith('media/fat/')) path = path.substring('media/fat/'.length);
+            if (path.isNotEmpty && seen.add(path)) cleaned.add(path);
+          }
+        }
+        cleaned.sort((a, b) {
+          final depth = a.split('/').length.compareTo(b.split('/').length);
+          if (depth != 0) return depth;
+          final length = a.length.compareTo(b.length);
+          return length != 0 ? length : a.toLowerCase().compareTo(b.toLowerCase());
+        });
+        final selected = cleaned.take(3).toList();
+        _downloaderMarkerCache[database.id] = selected;
+        return MapEntry(database.id, selected);
+      } catch (_) {
+        return MapEntry(database.id, const <String>[]);
+      }
+    }));
+
+    final markers = <String, List<String>>{
+      for (final entry in markerResults) entry.key: entry.value,
+    };
+    final commands = <String>[];
+    final indexed = <String>[];
+    String q(String value) => "'${value.replaceAll("'", "'\"'\"'")}'";
+    for (final database in unique) {
+      final paths = markers[database.id] ?? const <String>[];
+      if (paths.isEmpty) continue;
+      final tests = paths.map((path) => '[ -e ${q('/media/fat/$path')} ]').join(' || ');
+      final index = indexed.length;
+      indexed.add(database.id);
+      commands.add("if $tests; then printf 'MCDB\\t$index\\t1\\n'; else printf 'MCDB\\t$index\\t0\\n'; fi");
+    }
+
+    final states = <String, DownloaderInstallState>{
+      for (final database in unique)
+        database.id: const DownloaderInstallState(installed: false, recognized: false),
+    };
+    if (commands.isEmpty) return states;
+
+    final result = await connectionService.runCommand(commands.join('; '));
+    if (!result.success) return states;
+    for (final line in result.message.split(RegExp(r'[\r\n]+'))) {
+      final parts = line.split('\t');
+      if (parts.length != 3 || parts[0] != 'MCDB') continue;
+      final index = int.tryParse(parts[1]);
+      if (index == null || index < 0 || index >= indexed.length) continue;
+      states[indexed[index]] = DownloaderInstallState(
+        installed: parts[2] == '1',
+        recognized: true,
+      );
+    }
+    return states;
+  }
+
   Future<Map<String, InstallCenterStatus>> checkStatuses(
     List<InstallCenterItem> items, {
     bool checkLatest = false,
@@ -324,7 +449,30 @@ class InstallCenterService {
             _batchDownloaderConfigurations = const {};
           }
 
+          try {
+            _batchDownloaderInstallStates =
+                await _cheapDownloaderInstallationStates(uniqueCandidates);
+          } catch (_) {
+            _batchDownloaderInstallStates = const {};
+          }
+
           if (checkLatest) {
+            for (final database in uniqueCandidates) {
+              final installState = _batchDownloaderInstallStates?[database.id];
+              final configState = _batchDownloaderConfigurations?[database.id];
+              if (installState?.installed == true &&
+                  configState?.configured != true &&
+                  configState?.duplicate != true) {
+                try {
+                  await _downloaderActions.ensureConfigured(database);
+                } catch (_) {}
+              }
+            }
+            try {
+              _batchDownloaderConfigurations =
+                  await _downloaderActions.configurationStates(uniqueCandidates);
+            } catch (_) {}
+
             final configured = uniqueCandidates.where((database) {
               final state = _batchDownloaderConfigurations?[database.id];
               return state?.configured == true && state?.duplicate != true;
@@ -332,13 +480,6 @@ class InstallCenterService {
             if (configured.isNotEmpty) {
               _batchDownloaderUpdates =
                   await _downloaderActions.checkForUpdates(configured);
-            }
-          } else {
-            try {
-              _batchDownloaderInstallStates = await _downloaderActions
-                  .inspectInstallationStates(uniqueCandidates);
-            } catch (_) {
-              _batchDownloaderInstallStates = const {};
             }
           }
         }
@@ -721,15 +862,23 @@ class InstallCenterService {
             ? false
             : await _downloaderActions.isConfigured(database));
 
-    DownloaderInstallState? downloaderState;
-    if (!checkLatest) {
-      downloaderState = _batchDownloaderInstallStates?[database.id];
-      if (downloaderState == null && !_batchStatusRefreshActive) {
-        try {
-          downloaderState = (await _downloaderActions
-              .inspectInstallationStates([database]))[database.id];
-        } catch (_) {}
-      }
+    DownloaderInstallState? downloaderState = _batchDownloaderInstallStates?[database.id];
+    if (downloaderState == null && !_batchStatusRefreshActive) {
+      try {
+        downloaderState =
+            (await _cheapDownloaderInstallationStates([database]))[database.id];
+      } catch (_) {}
+    }
+
+    var effectiveConfigured = configured;
+    if (checkLatest &&
+        downloaderState?.installed == true &&
+        !effectiveConfigured &&
+        configuration?.duplicate != true) {
+      try {
+        await _downloaderActions.ensureConfigured(database);
+        effectiveConfigured = true;
+      } catch (_) {}
     }
 
     final InstallCenterStatus base;
@@ -737,12 +886,12 @@ class InstallCenterService {
       if (_batchStatusRefreshActive) {
         base = await (_batchPhysicalDiscSupplementalStatus ??=
             _checkPhysicalDiscSupplementalStatus());
-      } else if (configured) {
+      } else if (effectiveConfigured) {
         base = await _checkPhysicalDiscSupplementalStatus();
       } else {
         base = await _checkPhysicalDiscBaseStatus();
       }
-    } else if (configured || _batchStatusRefreshActive) {
+    } else if (effectiveConfigured || _batchStatusRefreshActive) {
       base = const InstallCenterStatus(
         kind: InstallCenterStatusKind.notInstalled,
         installed: false,
@@ -754,21 +903,18 @@ class InstallCenterService {
     } else {
       base = await _checkExtraStatusLegacy(handler, checkLatest: false);
     }
-    final manual = base.installed && !configured;
-
     final installed = downloaderState?.recognized == true
         ? downloaderState!.installed
         : base.installed;
-    final update = manual ||
-        (checkLatest &&
-            configured &&
-            (_batchDownloaderUpdates?[database.id] ??
-                (_batchStatusRefreshActive
-                    ? false
-                    : await _downloaderActions.checkForUpdate(database, null))));
+    final update = checkLatest &&
+        effectiveConfigured &&
+        (_batchDownloaderUpdates?[database.id] ??
+            (_batchStatusRefreshActive
+                ? false
+                : await _downloaderActions.checkForUpdate(database, null)));
     final missingPhysicalIni = handler == 'physical_disc_cores' &&
         installed &&
-        configured &&
+        effectiveConfigured &&
         !(base.extra['physical_ini_present'] == true);
     final preservePartial = downloaderState?.recognized != true &&
         base.kind == InstallCenterStatusKind.partial;
@@ -779,36 +925,44 @@ class InstallCenterService {
             : installed
                 ? InstallCenterStatusKind.installed
                 : InstallCenterStatusKind.notInstalled;
-    final installLabel = manual
-        ? 'Migrate / Update'
-        : missingPhysicalIni
-            ? 'Add INI Entry'
-            : update
-                ? 'Update'
-                : installed
-                    ? 'Installed'
-                    : 'Install';
+    final installLabel = missingPhysicalIni
+        ? 'Add INI Entry'
+        : update
+            ? 'Update'
+            : installed
+                ? 'Installed'
+                : 'Install';
+    final extraValues = <String, dynamic>{...base.extra};
+    if (handler == 'mister_hifi' && installed) {
+      try {
+        final smb = await connectionService.runCommand(
+          "test -f '/media/fat/Scripts/.config/MiSTerHiFi/smb.json' && echo yes || echo no",
+        );
+        extraValues['smb_config_exists'] = smb.message.trim() == 'yes';
+      } catch (_) {
+        extraValues['smb_config_exists'] = false;
+      }
+    }
+
     return InstallCenterStatus(
       kind: kind,
       installed: installed,
       updateAvailable: update,
       installEnabled: !installed || update || missingPhysicalIni || preservePartial,
-      uninstallEnabled: installed || configured || manual,
-      statusText: manual
-          ? 'Manual install found'
-          : missingPhysicalIni
-              ? 'MiSTer.ini entry missing'
-              : update
-                  ? 'Update available'
-                  : preservePartial
-                      ? 'Missing files'
-                      : installed
-                          ? 'Installed'
-                          : 'Not installed',
+      uninstallEnabled: installed || effectiveConfigured,
+      statusText: missingPhysicalIni
+          ? 'MiSTer.ini entry missing'
+          : update
+              ? 'Update available'
+              : preservePartial
+                  ? 'Missing files'
+                  : installed
+                      ? 'Installed'
+                      : 'Not installed',
       latestError: base.latestError,
       extra: {
-        ...base.extra,
-        'configured': configured,
+        ...extraValues,
+        'configured': effectiveConfigured,
         'install_label': installLabel,
       },
     );
@@ -959,6 +1113,8 @@ class InstallCenterService {
     'misterfin' => DownloaderActions.misterFin,
     'user_profiles' => DownloaderActions.userProfiles,
     'solarus' => DownloaderActions.solarus,
+    'collection_launcher' => DownloaderActions.collectionLauncher,
+    'mister_hifi' => DownloaderActions.misterHiFi,
     _ => null,
   };
 

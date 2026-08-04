@@ -53,11 +53,13 @@ class DownloaderActions {
   static const misterFin = DownloaderDatabase('MultiDatabases/misterfin', 'https://raw.githubusercontent.com/theypsilon/MultiDatabases_MiSTer/db/misterfin/db.json.zip');
   static const userProfiles = DownloaderDatabase('BertSVG/MiSTer_FPGA_User_Profiles', 'https://raw.githubusercontent.com/BertSVG/MiSTer_FPGA_User_Profiles/db/db.json.zip');
   static const solarus = DownloaderDatabase('MultiDatabases/solarus', 'https://raw.githubusercontent.com/theypsilon/MultiDatabases_MiSTer/db/solarus/db.json');
+  static const collectionLauncher = DownloaderDatabase('MultiDatabases/collection-launcher', 'https://raw.githubusercontent.com/theypsilon/MultiDatabases_MiSTer/db/collection-launcher/db.json');
+  static const misterHiFi = DownloaderDatabase('MultiDatabases/mister-hifi', 'https://raw.githubusercontent.com/theypsilon/MultiDatabases_MiSTer/db/mister-hifi/db.json');
 
   static const managedDatabases = <DownloaderDatabase>[
     threeSArm, dreamster, duke3d, megaVgmDrive, misterQuake, mms2Gb,
     paprium, sonicMania, physicalDisc, misterFin, userProfiles, solarus,
-    retroAchievements, zaparoo,
+    collectionLauncher, misterHiFi, retroAchievements, zaparoo,
   ];
 
   final ConnectionService connectionService;
@@ -305,8 +307,10 @@ class DownloaderActions {
       'installed',
       'up to date',
       'up-to-date',
+      'up_to_date',
       'current',
       'update available',
+      'update_available',
       'outdated',
       'not up to date',
       'needs update',
@@ -332,7 +336,7 @@ class DownloaderActions {
     if (index < 0) return false;
     final end = index + 8 < lines.length ? index + 8 : lines.length;
     final relevant = lines.sublist(index, end).join('\n').toLowerCase();
-    return ['update available', 'outdated', 'not up to date', 'needs update']
+    return ['update available', 'update_available', 'outdated', 'not up to date', 'needs update']
         .any(relevant.contains);
   }
 

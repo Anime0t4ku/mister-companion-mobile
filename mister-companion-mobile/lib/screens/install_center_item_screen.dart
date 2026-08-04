@@ -9,6 +9,8 @@ import '../features/scripts/actions/extras_actions.dart';
 import '../services/connection_service.dart';
 import '../widgets/script_card.dart';
 import 'cifs_mount_config_screen.dart';
+import 'collection_launcher_manager_screen.dart';
+import 'mister_hifi_smb_screen.dart';
 import 'dav_browser_config_screen.dart';
 import 'ftp_save_sync_config_screen.dart';
 import 'script_task_log_screen.dart';
@@ -664,6 +666,30 @@ Replace it with main=MiSTer_Physical-CD?''',
     );
   }
 
+  Future<void> _openCollectionLauncherManager() async {
+    if (!widget.connectionService.isConnected || _isBusy) return;
+    await Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => CollectionLauncherManagerScreen(
+          connectionService: widget.connectionService,
+        ),
+      ),
+    );
+    if (mounted) await _refreshStatus();
+  }
+
+  Future<void> _openMisterHiFiSmbManager() async {
+    if (!widget.connectionService.isConnected || _isBusy) return;
+    await Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => MisterHiFiSmbScreen(
+          connectionService: widget.connectionService,
+        ),
+      ),
+    );
+    if (mounted) await _refreshStatus();
+  }
+
   Widget _buildActions(BuildContext context, InstallCenterStatus? status) {
     final actions = _actionsForStatus(status);
     return Wrap(
@@ -798,6 +824,18 @@ Replace it with main=MiSTer_Physical-CD?''',
         actions.add(ScriptAction(label: 'Uninstall', onPressed: disabled || !installed ? null : () => _uninstall()));
       } else if (handler == 'ra_viewer') {
         actions.add(ScriptAction(label: 'Edit Config', onPressed: disabled || !installed ? null : () => _configureScript()));
+        actions.add(ScriptAction(label: 'Uninstall', onPressed: disabled || !installed ? null : () => _uninstall()));
+      } else if (handler == 'collection_launcher') {
+        actions.add(ScriptAction(
+          label: 'Add / Manage Collections',
+          onPressed: disabled || !installed ? null : _openCollectionLauncherManager,
+        ));
+        actions.add(ScriptAction(label: 'Uninstall', onPressed: disabled || !installed ? null : () => _uninstall()));
+      } else if (handler == 'mister_hifi') {
+        actions.add(ScriptAction(
+          label: extra['smb_config_exists'] == true ? 'Manage SMB Shares' : 'Add SMB Share',
+          onPressed: disabled || !installed ? null : _openMisterHiFiSmbManager,
+        ));
         actions.add(ScriptAction(label: 'Uninstall', onPressed: disabled || !installed ? null : () => _uninstall()));
       } else {
         actions.add(ScriptAction(label: 'Uninstall', onPressed: disabled || !installed ? null : () => _uninstall()));
