@@ -906,16 +906,22 @@ class InstallCenterService {
     final installed = downloaderState?.recognized == true
         ? downloaderState!.installed
         : base.installed;
-    final update = checkLatest &&
+    final legacyPhysicalIni = handler == 'physical_disc_cores' &&
+        installed &&
+        effectiveConfigured &&
+        base.extra['physical_ini_legacy_present'] == true;
+    final downloaderUpdate = checkLatest &&
         effectiveConfigured &&
         (_batchDownloaderUpdates?[database.id] ??
             (_batchStatusRefreshActive
                 ? false
                 : await _downloaderActions.checkForUpdate(database, null)));
+    final update = downloaderUpdate || legacyPhysicalIni;
     final missingPhysicalIni = handler == 'physical_disc_cores' &&
         installed &&
         effectiveConfigured &&
-        !(base.extra['physical_ini_present'] == true);
+        !(base.extra['physical_ini_present'] == true) &&
+        !legacyPhysicalIni;
     final preservePartial = downloaderState?.recognized != true &&
         base.kind == InstallCenterStatusKind.partial;
     final kind = update
@@ -1120,7 +1126,7 @@ class InstallCenterService {
 
   Future<InstallCenterStatus> _checkPhysicalDiscSupplementalStatus() async {
     final ini = await connectionService.runCommand(
-      r'''awk 'BEGIN{s=0;m=0;cd=0;menu=0;current=""} /^[ \t]*\[[^]]+\][ \t]*([;#].*)?$/{line=$0; sub(/^[ \t]*\[/,"",line); sub(/\].*$/,"",line); section=tolower(line); s=(section=="cd-*"); m=(section=="menu"); next} s && /^[ \t]*main[ \t]*=[ \t]*MiSTer_Physical-CD([ \t]*[;#].*)?[ \t]*$/{cd=1} m && /^[ \t]*main[ \t]*=/{line=$0; sub(/^[ \t]*/,"",line); if(current=="") current=line; value=line; sub(/^[^=]*=[ \t]*/,"",value); sub(/[ \t]*[;#].*$/,"",value); sub(/[ \t]*$/,"",value); if(value=="MiSTer_Physical-CD") menu=1} END{printf "%s\t%s\t%s\n", cd?"yes":"no", menu?"yes":"no", current}' /media/fat/MiSTer.ini 2>/dev/null''',
+      r'''awk 'BEGIN{old=0;new=0;m=0;legacy=0;current_ok=0;menu=0;current=""} /^[ \t]*\[[^]]+\][ \t]*([;#].*)?$/{line=$0; sub(/^[ \t]*\[/,"",line); sub(/\].*$/,"",line); section=tolower(line); old=(section=="cd-*"); new=(section=="a0cd-*"); m=(section=="menu"); next} old && /^[ \t]*main[ \t]*=[ \t]*MiSTer_Physical-CD([ \t]*[;#].*)?[ \t]*$/{legacy=1} new && /^[ \t]*main[ \t]*=[ \t]*MiSTer_Physical-CD([ \t]*[;#].*)?[ \t]*$/{current_ok=1} m && /^[ \t]*main[ \t]*=/{line=$0; sub(/^[ \t]*/,"",line); if(current=="") current=line; value=line; sub(/^[^=]*=[ \t]*/,"",value); sub(/[ \t]*[;#].*$/,"",value); sub(/[ \t]*$/,"",value); if(value=="MiSTer_Physical-CD") menu=1} END{printf "%s\t%s\t%s\t%s\n", current_ok?"yes":"no", legacy?"yes":"no", menu?"yes":"no", current}' /media/fat/MiSTer.ini 2>/dev/null''',
     );
     final parts = ini.message.trimRight().split('\t');
     return InstallCenterStatus(
@@ -1132,9 +1138,10 @@ class InstallCenterService {
       statusText: 'Not installed',
       extra: {
         'physical_ini_present': parts.isNotEmpty && parts[0] == 'yes',
-        'auto_disc_detection_enabled': parts.length > 1 && parts[1] == 'yes',
+        'physical_ini_legacy_present': parts.length > 1 && parts[1] == 'yes',
+        'auto_disc_detection_enabled': parts.length > 2 && parts[2] == 'yes',
         'auto_disc_detection_current_main':
-            parts.length > 2 ? parts.sublist(2).join('\t') : '',
+            parts.length > 3 ? parts.sublist(3).join('\t') : '',
       },
     );
   }
@@ -1174,15 +1181,15 @@ class InstallCenterService {
   }
 
   Future<void> _ensurePhysicalDiscIni(void Function(String) log) async {
-    final command = "touch /media/fat/MiSTer.ini && awk 'BEGIN{s=0;done=0} /^[ \\t]*\\[CD-\\*\\]/{s=1;print;next} /^[ \\t]*\\[/{if(s&&!done){print \"main=MiSTer_Physical-CD\";done=1}s=0} {if(s && /^[ \\t]*main[ \\t]*=/){if(!done){print \"main=MiSTer_Physical-CD\";done=1}next} print} END{if(s&&!done)print \"main=MiSTer_Physical-CD\"; if(!done&&!s)print \"\\n[CD-*]\\nmain=MiSTer_Physical-CD\"}' /media/fat/MiSTer.ini > /media/fat/MiSTer.ini.mc && mv /media/fat/MiSTer.ini.mc /media/fat/MiSTer.ini";
+    final command = r'''touch /media/fat/MiSTer.ini && awk 'BEGIN{s=0;done=0} /^[ \t]*\[(CD-\*|A0CD-\*)\][ \t]*([;#].*)?$/{s=1;next} /^[ \t]*\[/{s=0} !s{print} END{print "\n[A0CD-*]\nmain=MiSTer_Physical-CD"}' /media/fat/MiSTer.ini > /media/fat/MiSTer.ini.mc && mv /media/fat/MiSTer.ini.mc /media/fat/MiSTer.ini''';
     final result = await connectionService.runCommand(command);
-    if (!result.success) throw Exception('Could not add Physical Disc Cores to MiSTer.ini.');
-    log('Added [CD-*] to MiSTer.ini.');
+    if (!result.success) throw Exception('Could not update Physical Disc Cores in MiSTer.ini.');
+    log('Ensured [A0CD-*] in MiSTer.ini.');
   }
 
   Future<void> _removePhysicalDiscIni(void Function(String) log) async {
-    await connectionService.runCommand("awk 'BEGIN{s=0} /^[ \\t]*\\[CD-\\*\\]/{s=1;next} /^[ \\t]*\\[/{s=0} !s{print}' /media/fat/MiSTer.ini > /media/fat/MiSTer.ini.mc && mv /media/fat/MiSTer.ini.mc /media/fat/MiSTer.ini");
-    log('Removed [CD-*] from MiSTer.ini.');
+    await connectionService.runCommand(r'''awk 'BEGIN{s=0} /^[ \t]*\[(CD-\*|A0CD-\*)\][ \t]*([;#].*)?$/{s=1;next} /^[ \t]*\[/{s=0} !s{print}' /media/fat/MiSTer.ini > /media/fat/MiSTer.ini.mc && mv /media/fat/MiSTer.ini.mc /media/fat/MiSTer.ini''');
+    log('Removed Physical Disc INI entry from MiSTer.ini.');
   }
 
   Future<void> _prepareDownloaderMigration(String handler, void Function(String) log) async {
@@ -1372,14 +1379,21 @@ class InstallCenterService {
     final downloaderDatabase = _downloaderDatabaseForHandler(item.handler);
     if (downloaderDatabase != null) {
       final configured = await _downloaderActions.isConfigured(downloaderDatabase);
-      if (item.handler == 'physical_disc_cores' && configured) {
+      if (item.handler == 'physical_disc_cores') {
         final physical = await _checkPhysicalDiscBaseStatus();
-        if (physical.installed && physical.extra['physical_ini_present'] != true) {
+        final legacyIni = physical.extra['physical_ini_legacy_present'] == true;
+        final currentIni = physical.extra['physical_ini_present'] == true;
+        if (configured && physical.installed && !currentIni && !legacyIni) {
           await _ensurePhysicalDiscIni(onLogLine);
           return _successResult();
         }
+        if (!configured) {
+          await _prepareDownloaderMigration(item.handler, onLogLine);
+        }
+        await _ensurePhysicalDiscIni(onLogLine);
+      } else if (!configured) {
+        await _prepareDownloaderMigration(item.handler, onLogLine);
       }
-      if (!configured) await _prepareDownloaderMigration(item.handler, onLogLine);
       final result = await _downloaderActions.runOnly(downloaderDatabase, onLogLine);
       if (result.success) {
         if (item.handler == 'dreamster') await connectionService.runCommand('mkdir -p /media/fat/games/Dreamcast');
@@ -1387,7 +1401,6 @@ class InstallCenterService {
           await _desktopExtrasActions.ensureRaCoresConfig(onLogLine);
           await _ensureRaMisterIni(onLogLine);
         }
-        if (item.handler == 'physical_disc_cores') await _ensurePhysicalDiscIni(onLogLine);
       }
       return result;
     }
