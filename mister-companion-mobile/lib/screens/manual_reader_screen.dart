@@ -116,44 +116,10 @@ class _ManualReaderScreenState extends State<ManualReaderScreen> {
     final connected = _connectionService.isConnected;
     final systems = _filteredSystems;
 
-    final theme = Theme.of(context);
-    final connectedName =
-        _connectionService.connectedName ?? _connectionService.connectedHost;
-
     return Column(
       children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-          child: Card(
-            margin: EdgeInsets.zero,
-            child: ListTile(
-              leading: const Icon(Icons.menu_book),
-              title: const Text('Manual Reader Status'),
-              subtitle: Text(
-                connected
-                    ? 'Connected to ${connectedName ?? 'device'}'
-                    : 'No active connection',
-              ),
-              trailing: _loading
-                  ? const SizedBox(
-                      width: 24,
-                      height: 24,
-                      child: CircularProgressIndicator(strokeWidth: 3),
-                    )
-                  : Chip(
-                      label: Text(
-                        connected ? 'Connected' : 'Disconnected',
-                        style: const TextStyle(color: Colors.white),
-                      ),
-                      backgroundColor: connected
-                          ? Colors.green
-                          : theme.colorScheme.primary,
-                    ),
-            ),
-          ),
-        ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
           child: Row(
             children: [
               Expanded(

@@ -292,8 +292,6 @@ class _InstallCenterScreenState extends State<InstallCenterScreen> {
                   child: ListView(
                     padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
                     children: [
-                      _buildConnectionStatus(context),
-                      const SizedBox(height: 12),
                       if (_errorText != null) _buildInlineError(context),
                       _buildSearchField(),
                       const SizedBox(height: 12),
@@ -345,34 +343,6 @@ class _InstallCenterScreenState extends State<InstallCenterScreen> {
               child: const Text('Try Again'),
             ),
           ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildConnectionStatus(BuildContext context) {
-    final theme = Theme.of(context);
-    final isConnected = _connectionService.isConnected;
-    final connectedName =
-        _connectionService.connectedName ?? _connectionService.connectedHost;
-
-    return Card(
-      margin: EdgeInsets.zero,
-      child: ListTile(
-        leading: Icon(isConnected ? Icons.link : Icons.link_off),
-        title: const Text('Install Center Status'),
-        subtitle: Text(
-          isConnected
-              ? 'Connected to ${connectedName ?? 'device'}'
-              : 'No active MiSTer connection',
-        ),
-        trailing: Chip(
-          label: Text(
-            isConnected ? 'Connected' : 'Disconnected',
-            style: const TextStyle(color: Colors.white),
-          ),
-          backgroundColor:
-              isConnected ? Colors.green : theme.colorScheme.primary,
         ),
       ),
     );

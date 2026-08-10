@@ -305,39 +305,6 @@ class _WallpapersScreenState extends State<WallpapersScreen> {
     );
   }
 
-  Widget _buildStatusCard() {
-    final theme = Theme.of(context);
-    final isConnected = _connectionService.isConnected;
-    final connectedName =
-        _connectionService.connectedName ?? _connectionService.connectedHost;
-
-    return Card(
-      child: ListTile(
-        leading: const Icon(Icons.wallpaper),
-        title: const Text('Wallpaper Sources'),
-        subtitle: Text(
-          isConnected
-              ? 'Connected to ${connectedName ?? 'device'}'
-              : 'No active connection',
-        ),
-        trailing: _isBusy
-            ? const SizedBox(
-                width: 24,
-                height: 24,
-                child: CircularProgressIndicator(strokeWidth: 3),
-              )
-            : Chip(
-                label: Text(
-                  isConnected ? 'Connected' : 'Disconnected',
-                  style: const TextStyle(color: Colors.white),
-                ),
-                backgroundColor:
-                    isConnected ? Colors.green : theme.colorScheme.primary,
-              ),
-      ),
-    );
-  }
-
   Widget _buildStaticWallpaperCard(bool isConnected) {
     return WallpaperGroupCard(
       title: 'Static Wallpapers',
@@ -421,8 +388,6 @@ class _WallpapersScreenState extends State<WallpapersScreen> {
     return ListView(
       padding: const EdgeInsets.all(16.0),
       children: [
-        _buildStatusCard(),
-        const SizedBox(height: 16),
         if (_isLoading)
           const Center(
             child: Padding(

@@ -1178,40 +1178,11 @@ class _ExtrasScreenState extends State<ExtrasScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     final isConnected = _connectionService.isConnected;
-    final connectedName =
-        _connectionService.connectedName ?? _connectionService.connectedHost;
 
     return ListView(
       padding: const EdgeInsets.all(16.0),
       children: [
-        Card(
-          child: ListTile(
-            leading: const Icon(Icons.extension),
-            title: const Text('Extras Status'),
-            subtitle: Text(
-              isConnected
-                  ? 'Connected to ${connectedName ?? 'device'}'
-                  : 'No active connection',
-            ),
-            trailing: _isBusy
-                ? const SizedBox(
-                    width: 24,
-                    height: 24,
-                    child: CircularProgressIndicator(strokeWidth: 3),
-                  )
-                : Chip(
-                    label: Text(
-                      isConnected ? 'Connected' : 'Disconnected',
-                      style: const TextStyle(color: Colors.white),
-                    ),
-                    backgroundColor:
-                        isConnected ? Colors.green : theme.colorScheme.primary,
-                  ),
-          ),
-        ),
-        const SizedBox(height: 16),
         if (_isLoading)
           const Center(
             child: Padding(

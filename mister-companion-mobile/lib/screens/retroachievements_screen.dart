@@ -94,43 +94,7 @@ class _RetroAchievementsScreenState extends State<RetroAchievementsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      children: [
-        _buildConnectionStatus(),
-        Expanded(child: _buildContent()),
-      ],
-    );
-  }
-
-  Widget _buildConnectionStatus() {
-    final theme = Theme.of(context);
-    final isConnected = _connectionService.isConnected;
-    final connectedName =
-        _connectionService.connectedName ?? _connectionService.connectedHost;
-
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-      child: Card(
-        margin: EdgeInsets.zero,
-        child: ListTile(
-          leading: const Icon(Icons.emoji_events_outlined),
-          title: const Text('RetroAchievements Status'),
-          subtitle: Text(
-            isConnected
-                ? 'Connected to ${connectedName ?? 'device'}'
-                : 'No active MiSTer connection',
-          ),
-          trailing: Chip(
-            label: Text(
-              isConnected ? 'Connected' : 'Disconnected',
-              style: const TextStyle(color: Colors.white),
-            ),
-            backgroundColor:
-                isConnected ? Colors.green : theme.colorScheme.primary,
-          ),
-        ),
-      ),
-    );
+    return _buildContent();
   }
 
   Widget _buildContent() {
@@ -400,70 +364,212 @@ class _RetroAchievementsGameScreenState extends State<RetroAchievementsGameScree
     final unlocked = details.achievements.where((a) => a.unlocked).length;
     final softcore = details.achievements.where((a) => a.softcoreUnlocked).length;
     final hardcore = details.achievements.where((a) => a.hardcoreUnlocked).length;
-    final totalPoints = details.achievements.fold<int>(0, (sum, a) => sum + a.points);
-    final earnedPoints = details.achievements.where((a) => a.unlocked).fold<int>(0, (sum, a) => sum + a.points);
-    final hardcorePoints = details.achievements.where((a) => a.hardcoreUnlocked).fold<int>(0, (sum, a) => sum + a.points);
-    final percent = total == 0 ? 0 : ((unlocked / total) * 100).round();
+    final totalPoints =
+        details.achievements.fold<int>(0, (sum, a) => sum + a.points);
+    final earnedPoints = details.achievements
+        .where((a) => a.unlocked)
+        .fold<int>(0, (sum, a) => sum + a.points);
+    final hardcorePoints = details.achievements
+        .where((a) => a.hardcoreUnlocked)
+        .fold<int>(0, (sum, a) => sum + a.points);
 
-    return Column(
-      children: [
-        Padding(
-          padding: const EdgeInsets.all(12),
-          child: Card(
-            child: Padding(
-              padding: const EdgeInsets.all(12),
-              child: Column(
-                children: [
-                  Row(
-                    children: [
-                      _GameIcon(url: details.game.iconUrl, size: 66),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(details.game.title, style: Theme.of(context).textTheme.titleMedium),
-                            Text(details.game.console),
-                            Text('$unlocked / $total achievements • Softcore $softcore • Hardcore $hardcore'),
-                            Text('Points $earnedPoints / $totalPoints • Hardcore $hardcorePoints'),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 10),
-                  LinearProgressIndicator(value: total == 0 ? 0 : unlocked / total),
-                  const SizedBox(height: 4),
-                  Align(alignment: Alignment.centerRight, child: Text('$percent%')),
-                ],
-              ),
+    return CustomScrollView(
+      slivers: [
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+          sliver: SliverToBoxAdapter(
+            child: _buildGameSummary(
+              details,
+              total: total,
+              unlocked: unlocked,
+              softcore: softcore,
+              hardcore: hardcore,
+              totalPoints: totalPoints,
+              earnedPoints: earnedPoints,
+              hardcorePoints: hardcorePoints,
             ),
           ),
         ),
         if (details.sets.length > 1)
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: DropdownButtonFormField<String>(
-              key: ValueKey(details.game.id),
-              initialValue: details.game.id,
-              decoration: const InputDecoration(labelText: 'Achievement set', border: OutlineInputBorder()),
-              items: details.sets.map((set) => DropdownMenuItem(value: set.id, child: Text(set.displayTitle))).toList(),
-              onChanged: (id) {
-                final set = details.sets.firstWhere((item) => item.id == id);
-                _load(RaGame(id: set.id, title: set.title, console: details.game.console, iconUrl: set.imageUrl, achieved: 0, hardcore: 0, total: 0, consoleId: details.game.consoleId, lastPlayed: ''));
-              },
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(12, 10, 12, 0),
+            sliver: SliverToBoxAdapter(
+              child: DropdownButtonFormField<String>(
+                key: ValueKey(details.game.id),
+                initialValue: details.game.id,
+                decoration: const InputDecoration(
+                  labelText: 'Achievement set',
+                  prefixIcon: Icon(Icons.layers_outlined),
+                ),
+                items: details.sets
+                    .map(
+                      (set) => DropdownMenuItem(
+                        value: set.id,
+                        child: Text(
+                          set.displayTitle,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    )
+                    .toList(),
+                onChanged: (id) {
+                  if (id == null) return;
+                  final set = details.sets.firstWhere((item) => item.id == id);
+                  _load(
+                    RaGame(
+                      id: set.id,
+                      title: set.title,
+                      console: details.game.console,
+                      iconUrl: set.imageUrl,
+                      achieved: 0,
+                      hardcore: 0,
+                      total: 0,
+                      consoleId: details.game.consoleId,
+                      lastPlayed: '',
+                    ),
+                  );
+                },
+              ),
             ),
           ),
-        const SizedBox(height: 10),
-        SegmentedButton<int>(
-          showSelectedIcon: false,
-          segments: const [ButtonSegment(value: 0, label: Text('Achievements')), ButtonSegment(value: 1, label: Text('Stats'))],
-          selected: {_tab},
-          onSelectionChanged: (value) => setState(() => _tab = value.first),
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(12, 10, 12, 0),
+          sliver: SliverToBoxAdapter(child: _buildModeSelector()),
         ),
-        const SizedBox(height: 10),
-        Expanded(child: _tab == 0 ? _buildAchievements() : _buildStats(total, unlocked, softcore, hardcore, totalPoints, earnedPoints, hardcorePoints)),
+        if (_tab == 0) ..._buildAchievementSlivers() else ..._buildStatsSlivers(
+          total,
+          unlocked,
+          softcore,
+          hardcore,
+          totalPoints,
+          earnedPoints,
+          hardcorePoints,
+        ),
+        const SliverToBoxAdapter(child: SizedBox(height: 16)),
       ],
+    );
+  }
+
+  Widget _buildGameSummary(
+    RaGameDetails details, {
+    required int total,
+    required int unlocked,
+    required int softcore,
+    required int hardcore,
+    required int totalPoints,
+    required int earnedPoints,
+    required int hardcorePoints,
+  }) {
+    final theme = Theme.of(context);
+    final percent = total == 0 ? 0 : ((unlocked / total) * 100).round();
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _GameIcon(url: details.game.iconUrl, size: 56),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        details.game.title,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.titleMedium?.copyWith(
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        details.game.console,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  decoration: BoxDecoration(
+                    color: theme.colorScheme.primaryContainer,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Text(
+                    '$percent%',
+                    style: theme.textTheme.labelLarge?.copyWith(
+                      color: theme.colorScheme.onPrimaryContainer,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            LinearProgressIndicator(value: total == 0 ? 0 : unlocked / total),
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                _SummaryPill(
+                  icon: Icons.emoji_events_outlined,
+                  label: '$unlocked / $total',
+                ),
+                _SummaryPill(
+                  icon: Icons.sports_esports_outlined,
+                  label: 'Softcore $softcore',
+                ),
+                _SummaryPill(
+                  icon: Icons.local_fire_department_outlined,
+                  label: 'Hardcore $hardcore',
+                ),
+                _SummaryPill(
+                  icon: Icons.stars_outlined,
+                  label: '$earnedPoints / $totalPoints pts',
+                ),
+                if (hardcorePoints > 0)
+                  _SummaryPill(
+                    icon: Icons.workspace_premium_outlined,
+                    label: '$hardcorePoints HC pts',
+                  ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildModeSelector() {
+    return SizedBox(
+      width: double.infinity,
+      child: SegmentedButton<int>(
+        showSelectedIcon: false,
+        segments: const [
+          ButtonSegment(
+            value: 0,
+            icon: Icon(Icons.emoji_events_outlined, size: 18),
+            label: Text('Achievements'),
+          ),
+          ButtonSegment(
+            value: 1,
+            icon: Icon(Icons.bar_chart_rounded, size: 18),
+            label: Text('Stats'),
+          ),
+        ],
+        selected: {_tab},
+        onSelectionChanged: (value) => setState(() => _tab = value.first),
+      ),
     );
   }
 
@@ -499,70 +605,197 @@ class _RetroAchievementsGameScreenState extends State<RetroAchievementsGameScree
     }
   }
 
-  Widget _buildAchievements() {
-    final lockedFilter = _filter == 'hardcore_locked' ? 'hardcore_locked' : 'locked';
-    final lockedLabel = _filter == 'hardcore_locked' ? 'HC Locked' : 'Locked';
+  List<Widget> _buildAchievementSlivers() {
+    final lockedFilter =
+        _filter == 'hardcore_locked' ? 'hardcore_locked' : 'locked';
+    final lockedLabel =
+        _filter == 'hardcore_locked' ? 'Hardcore locked' : 'Locked';
+    final selectedLabel = switch (_filter) {
+      'locked' => 'Locked',
+      'hardcore_locked' => 'Hardcore locked',
+      'softcore' => 'Softcore',
+      'hardcore' => 'Hardcore',
+      _ => 'All achievements',
+    };
 
-    return Column(
-      children: [
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12),
-          child: SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: SegmentedButton<String>(
-              showSelectedIcon: false,
-              segments: [
-                const ButtonSegment(value: 'all', label: Text('All')),
-                ButtonSegment(
-                  value: lockedFilter,
-                  label: GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTap: () => _selectAchievementFilter(lockedFilter),
+    return [
+      SliverPadding(
+        padding: const EdgeInsets.fromLTRB(12, 10, 12, 8),
+        sliver: SliverToBoxAdapter(
+          child: Row(
+            children: [
+              Expanded(
+                child: PopupMenuButton<String>(
+                  initialValue: _filter,
+                  onSelected: _selectAchievementFilter,
+                  itemBuilder: (context) => [
+                    const PopupMenuItem(
+                      value: 'all',
+                      child: Text('All achievements'),
+                    ),
+                    PopupMenuItem(
+                      value: lockedFilter,
+                      child: Row(
+                        children: [
+                          Expanded(child: Text(lockedLabel)),
+                          const Icon(Icons.tune_rounded, size: 18),
+                        ],
+                      ),
+                    ),
+                    const PopupMenuItem(
+                      value: 'softcore',
+                      child: Text('Softcore unlocked'),
+                    ),
+                    const PopupMenuItem(
+                      value: 'hardcore',
+                      child: Text('Hardcore unlocked'),
+                    ),
+                  ],
+                  child: Container(
+                    height: 46,
+                    padding: const EdgeInsets.symmetric(horizontal: 14),
+                    decoration: BoxDecoration(
+                      color: Theme.of(context).colorScheme.surface,
+                      borderRadius: BorderRadius.circular(15),
+                      border: Border.all(
+                        color: Theme.of(context).colorScheme.outlineVariant,
+                      ),
+                    ),
                     child: Row(
-                      mainAxisSize: MainAxisSize.min,
                       children: [
-                        Text(lockedLabel),
-                        const SizedBox(width: 2),
-                        const Icon(Icons.arrow_drop_down, size: 18),
+                        Icon(
+                          Icons.filter_list_rounded,
+                          size: 19,
+                          color: Theme.of(context).colorScheme.primary,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            selectedLabel,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontWeight: FontWeight.w700),
+                          ),
+                        ),
+                        const Icon(Icons.expand_more_rounded),
                       ],
                     ),
                   ),
                 ),
-                const ButtonSegment(value: 'softcore', label: Text('Softcore')),
-                const ButtonSegment(value: 'hardcore', label: Text('Hardcore')),
-              ],
-              selected: {_filter},
-              onSelectionChanged: (value) => _selectAchievementFilter(value.first),
-            ),
+              ),
+              const SizedBox(width: 8),
+              Container(
+                height: 46,
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: Theme.of(context).colorScheme.surfaceContainer,
+                  borderRadius: BorderRadius.circular(15),
+                ),
+                child: Text(
+                  '${_filtered.length}',
+                  style: const TextStyle(fontWeight: FontWeight.w800),
+                ),
+              ),
+            ],
           ),
         ),
-        const SizedBox(height: 8),
-        Expanded(
-          child: _filtered.isEmpty
-              ? const _EmptyState(icon: Icons.emoji_events_outlined, title: 'No achievements found', message: 'No achievements match the selected filter.')
-              : ListView.separated(
-                  padding: const EdgeInsets.fromLTRB(12, 0, 12, 16),
-                  itemCount: _filtered.length,
-                  separatorBuilder: (_, __) => const SizedBox(height: 6),
-                  itemBuilder: (context, index) => _AchievementCard(achievement: _filtered[index]),
-                ),
+      ),
+      if (_filtered.isEmpty)
+        const SliverToBoxAdapter(
+          child: SizedBox(
+            height: 260,
+            child: _EmptyState(
+              icon: Icons.emoji_events_outlined,
+              title: 'No achievements found',
+              message: 'No achievements match the selected filter.',
+            ),
+          ),
+        )
+      else
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(12, 0, 12, 0),
+          sliver: SliverList.separated(
+            itemCount: _filtered.length,
+            separatorBuilder: (_, __) => const SizedBox(height: 8),
+            itemBuilder: (context, index) =>
+                _AchievementCard(achievement: _filtered[index]),
+          ),
         ),
-      ],
-    );
+    ];
   }
 
-  Widget _buildStats(int total, int unlocked, int softcore, int hardcore, int totalPoints, int earnedPoints, int hardcorePoints) {
-    return ListView(
-      padding: const EdgeInsets.all(16),
-      children: [
-        _StatTile(label: 'Total achievements', value: '$total'),
-        _StatTile(label: 'Unlocked', value: '$unlocked (${total == 0 ? 0 : ((unlocked / total) * 100).round()}%)'),
-        _StatTile(label: 'Softcore', value: '$softcore'),
-        _StatTile(label: 'Hardcore', value: '$hardcore'),
-        _StatTile(label: 'Locked', value: '${total - unlocked}'),
-        _StatTile(label: 'Points', value: '$earnedPoints / $totalPoints'),
-        _StatTile(label: 'Hardcore points', value: '$hardcorePoints / $totalPoints'),
-      ],
+  List<Widget> _buildStatsSlivers(
+    int total,
+    int unlocked,
+    int softcore,
+    int hardcore,
+    int totalPoints,
+    int earnedPoints,
+    int hardcorePoints,
+  ) {
+    final stats = <Widget>[
+      _StatTile(label: 'Total', value: '$total', icon: Icons.emoji_events_outlined),
+      _StatTile(
+        label: 'Unlocked',
+        value: '$unlocked (${total == 0 ? 0 : ((unlocked / total) * 100).round()}%)',
+        icon: Icons.lock_open_rounded,
+      ),
+      _StatTile(label: 'Softcore', value: '$softcore', icon: Icons.sports_esports_outlined),
+      _StatTile(label: 'Hardcore', value: '$hardcore', icon: Icons.local_fire_department_outlined),
+      _StatTile(label: 'Locked', value: '${total - unlocked}', icon: Icons.lock_outline_rounded),
+      _StatTile(label: 'Points', value: '$earnedPoints / $totalPoints', icon: Icons.stars_outlined),
+      _StatTile(label: 'HC points', value: '$hardcorePoints / $totalPoints', icon: Icons.workspace_premium_outlined),
+    ];
+
+    return [
+      SliverPadding(
+        padding: const EdgeInsets.fromLTRB(12, 10, 12, 0),
+        sliver: SliverGrid(
+          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: 2,
+            crossAxisSpacing: 8,
+            mainAxisSpacing: 8,
+            childAspectRatio: 1.55,
+          ),
+          delegate: SliverChildBuilderDelegate(
+            (context, index) => stats[index],
+            childCount: stats.length,
+          ),
+        ),
+      ),
+    ];
+  }
+
+}
+
+class _SummaryPill extends StatelessWidget {
+  const _SummaryPill({required this.icon, required this.label});
+
+  final IconData icon;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
+      decoration: BoxDecoration(
+        color: theme.colorScheme.surfaceContainer,
+        borderRadius: BorderRadius.circular(11),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 15, color: theme.colorScheme.primary),
+          const SizedBox(width: 5),
+          Text(
+            label,
+            style: theme.textTheme.labelMedium?.copyWith(
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -709,12 +942,61 @@ class _EmptyState extends StatelessWidget {
 }
 
 class _StatTile extends StatelessWidget {
-  const _StatTile({required this.label, required this.value});
+  const _StatTile({
+    required this.label,
+    required this.value,
+    required this.icon,
+  });
+
   final String label;
   final String value;
+  final IconData icon;
 
   @override
-  Widget build(BuildContext context) => Card(child: ListTile(title: Text(label), trailing: Text(value, style: const TextStyle(fontWeight: FontWeight.bold))));
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Container(
+              width: 34,
+              height: 34,
+              decoration: BoxDecoration(
+                color: theme.colorScheme.primaryContainer,
+                borderRadius: BorderRadius.circular(11),
+              ),
+              child: Icon(
+                icon,
+                size: 18,
+                color: theme.colorScheme.onPrimaryContainer,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              value,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.titleMedium?.copyWith(
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+            Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }
 
 class _DetailRow extends StatelessWidget {

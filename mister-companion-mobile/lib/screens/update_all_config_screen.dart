@@ -42,7 +42,6 @@ db_url = https://raw.githubusercontent.com/MiSTer-devel/Distribution_MiSTer/main
 
 [jtcores]
 db_url = https://raw.githubusercontent.com/jotego/jtcores_mister/main/jtbindb.json.zip
-filter = [MiSTer]
 
 [Coin-OpCollection/Distribution-MiSTerFPGA]
 db_url = https://raw.githubusercontent.com/Coin-OpCollection/Distribution-MiSTerFPGA/db/db.json.zip
@@ -71,6 +70,16 @@ db_url = https://raw.githubusercontent.com/theypsilon/Update_All_MiSTer/db/updat
   bool _dualRamEnabled = false;
   bool _misterFrontierEnabled = false;
   bool _retroAchievementCoresEnabled = false;
+  bool _physicalDiscEnabled = false;
+  bool _papriumMegaDriveEnabled = false;
+  bool _mms2GbCoreEnabled = false;
+  bool _megaVgmDriveEnabled = false;
+  bool _dreamsterEnabled = false;
+  bool _sonicManiaMisterEnabled = false;
+  bool _misterDuke3dEnabled = false;
+  bool _misterQuakeEnabled = false;
+  bool _solarusMisterEnabled = false;
+  bool _threeSArmEnabled = false;
   String _misterFrontierSource = 'All Frontier Cores';
 
   bool _arcadeOrganizerEnabled = false;
@@ -84,11 +93,12 @@ db_url = https://raw.githubusercontent.com/theypsilon/Update_All_MiSTer/db/updat
   bool _arcadeRomsDbEnabled = false;
   bool _uberyojiBootRomsEnabled = false;
   bool _gbaBordersEnabled = false;
-  bool _insertCoinEnabled = false;
   bool _anime0t4kuWallpapersEnabled = false;
   bool _pcnChallengeWallpapersEnabled = false;
-  bool _pcnPremiumWallpapersEnabled = false;
   bool _anime0t4kuScriptsEnabled = false;
+  bool _testSuite240pEnabled = false;
+  bool _misterHifiEnabled = false;
+  bool _misterFinEnabled = false;
   bool _zaparooEnabled = false;
   bool _zaparooFrontendEnabled = false;
   bool _rannySniceWallpapersEnabled = false;
@@ -756,6 +766,26 @@ db_url = https://raw.githubusercontent.com/theypsilon/Update_All_MiSTer/db/updat
           mergedIni,
           'theypsilon/RetroAchievementsDB_MiSTer',
         );
+        _physicalDiscEnabled =
+            _sectionEnabledInText(mergedIni, 'MultiDatabases/physical-disc');
+        _papriumMegaDriveEnabled =
+            _sectionEnabledInText(mergedIni, 'MultiDatabases/paprium');
+        _mms2GbCoreEnabled =
+            _sectionEnabledInText(mergedIni, 'MultiDatabases/mms2-gb');
+        _megaVgmDriveEnabled =
+            _sectionEnabledInText(mergedIni, 'MultiDatabases/megavgmdrive');
+        _dreamsterEnabled =
+            _sectionEnabledInText(mergedIni, 'MultiDatabases/dreamster');
+        _sonicManiaMisterEnabled =
+            _sectionEnabledInText(mergedIni, 'MultiDatabases/sonic-mania');
+        _misterDuke3dEnabled =
+            _sectionEnabledInText(mergedIni, 'MultiDatabases/duke3d');
+        _misterQuakeEnabled =
+            _sectionEnabledInText(mergedIni, 'MultiDatabases/mister-quake');
+        _solarusMisterEnabled =
+            _sectionEnabledInText(mergedIni, 'MultiDatabases/solarus');
+        _threeSArmEnabled =
+            _sectionEnabledInText(mergedIni, 'MultiDatabases/3s-arm');
         _misterFrontierSource = 'All Frontier Cores';
         if (_misterFrontierEnabled) {
           final filter = _sectionValueInText(
@@ -783,6 +813,12 @@ db_url = https://raw.githubusercontent.com/theypsilon/Update_All_MiSTer/db/updat
             _sectionEnabledInText(mergedIni, 'i2c2oled_files');
         _retroSpyEnabled =
             _sectionEnabledInText(mergedIni, 'retrospy/retrospy-MiSTer');
+        _testSuite240pEnabled =
+            _sectionEnabledInText(mergedIni, 'ajgowans/240p');
+        _misterHifiEnabled =
+            _sectionEnabledInText(mergedIni, 'MultiDatabases/mister-hifi');
+        _misterFinEnabled =
+            _sectionEnabledInText(mergedIni, 'MultiDatabases/misterfin');
 
         _biosDbEnabled = _sectionEnabledInText(mergedIni, 'bios_db');
         _arcadeRomsDbEnabled =
@@ -795,14 +831,10 @@ db_url = https://raw.githubusercontent.com/theypsilon/Update_All_MiSTer/db/updat
           mergedIni,
           'Dinierto/MiSTer-GBA-Borders',
         );
-        _insertCoinEnabled =
-            _sectionEnabledInText(mergedIni, 'funkycochise/Insert-Coin');
         _anime0t4kuWallpapersEnabled =
             _sectionEnabledInText(mergedIni, 'anime0t4ku_wallpapers');
         _pcnChallengeWallpapersEnabled =
             _sectionEnabledInText(mergedIni, 'pcn_challenge_wallpapers');
-        _pcnPremiumWallpapersEnabled =
-            _sectionEnabledInText(mergedIni, 'pcn_premium_wallpapers');
         _anime0t4kuScriptsEnabled =
             _sectionEnabledInText(mergedIni, 'anime0t4ku_mister_scripts');
         _zaparooEnabled =
@@ -1170,6 +1202,76 @@ db_url = https://raw.githubusercontent.com/theypsilon/Update_All_MiSTer/db/updat
         ],
       );
       setMainSection(
+        'MultiDatabases/physical-disc',
+        _physicalDiscEnabled,
+        [
+          'db_url = https://raw.githubusercontent.com/theypsilon/MultiDatabases_MiSTer/db/physical-disc/db.json',
+        ],
+      );
+      setMainSection(
+        'MultiDatabases/paprium',
+        _papriumMegaDriveEnabled,
+        [
+          'db_url = https://raw.githubusercontent.com/theypsilon/MultiDatabases_MiSTer/db/paprium/db.json',
+        ],
+      );
+      setMainSection(
+        'MultiDatabases/mms2-gb',
+        _mms2GbCoreEnabled,
+        [
+          'db_url = https://raw.githubusercontent.com/theypsilon/MultiDatabases_MiSTer/db/mms2-gb/db.json',
+        ],
+      );
+      setMainSection(
+        'MultiDatabases/megavgmdrive',
+        _megaVgmDriveEnabled,
+        [
+          'db_url = https://raw.githubusercontent.com/theypsilon/MultiDatabases_MiSTer/db/megavgmdrive/db.json',
+        ],
+      );
+      setMainSection(
+        'MultiDatabases/dreamster',
+        _dreamsterEnabled,
+        [
+          'db_url = https://raw.githubusercontent.com/theypsilon/MultiDatabases_MiSTer/db/dreamster/db.json',
+        ],
+      );
+      setMainSection(
+        'MultiDatabases/sonic-mania',
+        _sonicManiaMisterEnabled,
+        [
+          'db_url = https://raw.githubusercontent.com/theypsilon/MultiDatabases_MiSTer/db/sonic-mania/db.json',
+        ],
+      );
+      setMainSection(
+        'MultiDatabases/duke3d',
+        _misterDuke3dEnabled,
+        [
+          'db_url = https://raw.githubusercontent.com/theypsilon/MultiDatabases_MiSTer/db/duke3d/db.json',
+        ],
+      );
+      setMainSection(
+        'MultiDatabases/mister-quake',
+        _misterQuakeEnabled,
+        [
+          'db_url = https://raw.githubusercontent.com/theypsilon/MultiDatabases_MiSTer/db/mister-quake/db.json',
+        ],
+      );
+      setMainSection(
+        'MultiDatabases/solarus',
+        _solarusMisterEnabled,
+        [
+          'db_url = https://raw.githubusercontent.com/theypsilon/MultiDatabases_MiSTer/db/solarus/db.json',
+        ],
+      );
+      setMainSection(
+        'MultiDatabases/3s-arm',
+        _threeSArmEnabled,
+        [
+          'db_url = https://raw.githubusercontent.com/theypsilon/MultiDatabases_MiSTer/db/3s-arm/db.json',
+        ],
+      );
+      setMainSection(
         'MiSTerOrganize/MiSTer_Frontier',
         _misterFrontierEnabled,
         [
@@ -1236,13 +1338,6 @@ db_url = https://raw.githubusercontent.com/theypsilon/Update_All_MiSTer/db/updat
         ],
       );
       setMainSection(
-        'funkycochise/Insert-Coin',
-        _insertCoinEnabled,
-        [
-          'db_url = https://raw.githubusercontent.com/funkycochise/Insert-Coin/db/db.json.zip',
-        ],
-      );
-      setMainSection(
         'anime0t4ku_wallpapers',
         _anime0t4kuWallpapersEnabled,
         [
@@ -1257,13 +1352,6 @@ db_url = https://raw.githubusercontent.com/theypsilon/Update_All_MiSTer/db/updat
         ],
       );
       setMainSection(
-        'pcn_premium_wallpapers',
-        _pcnPremiumWallpapersEnabled,
-        [
-          'db_url = https://raw.githubusercontent.com/Anime0t4ku/MiSTerWallpapers/db/db/pcnpremium.json.zip',
-        ],
-      );
-      setMainSection(
         'anime0t4ku_mister_scripts',
         _anime0t4kuScriptsEnabled,
         [
@@ -1275,6 +1363,27 @@ db_url = https://raw.githubusercontent.com/theypsilon/Update_All_MiSTer/db/updat
         _zaparooEnabled,
         [
           'db_url = https://raw.githubusercontent.com/ZaparooProject/Zaparoo_MiSTer/db/db.json.zip',
+        ],
+      );
+      setMainSection(
+        'ajgowans/240p',
+        _testSuite240pEnabled,
+        [
+          'db_url = https://raw.githubusercontent.com/ajgowans/240p/db/db.json.zip',
+        ],
+      );
+      setMainSection(
+        'MultiDatabases/mister-hifi',
+        _misterHifiEnabled,
+        [
+          'db_url = https://raw.githubusercontent.com/theypsilon/MultiDatabases_MiSTer/db/mister-hifi/db.json',
+        ],
+      );
+      setMainSection(
+        'MultiDatabases/misterfin',
+        _misterFinEnabled,
+        [
+          'db_url = https://raw.githubusercontent.com/theypsilon/MultiDatabases_MiSTer/db/misterfin/db.json.zip',
         ],
       );
       setMainSection(
@@ -1796,40 +1905,6 @@ db_url = https://raw.githubusercontent.com/theypsilon/Update_All_MiSTer/db/updat
                               title: 'Dual RAM Console Cores',
                             ),
                             _buildSwitchTile(
-                              value: _misterFrontierEnabled,
-                              onChanged: (value) {
-                                setState(() {
-                                  _misterFrontierEnabled = value;
-                                });
-                              },
-                              title: 'MiSTer Frontier',
-                            ),
-                            const SizedBox(height: 8),
-                            DropdownButtonFormField<String>(
-                              initialValue: _misterFrontierSource,
-                              decoration: const InputDecoration(
-                                labelText: 'Filter',
-                                border: OutlineInputBorder(),
-                              ),
-                              items: _misterFrontierFilters.keys
-                                  .map(
-                                    (value) => DropdownMenuItem(
-                                      value: value,
-                                      child: Text(value),
-                                    ),
-                                  )
-                                  .toList(),
-                              onChanged:
-                                  _isBusy || !_misterFrontierEnabled
-                                  ? null
-                                  : (value) {
-                                      if (value == null) return;
-                                      setState(() {
-                                        _misterFrontierSource = value;
-                                      });
-                                    },
-                            ),
-                            _buildSwitchTile(
                               value: _retroAchievementCoresEnabled,
                               onChanged: (value) {
                                 setState(() {
@@ -1837,6 +1912,45 @@ db_url = https://raw.githubusercontent.com/theypsilon/Update_All_MiSTer/db/updat
                                 });
                               },
                               title: 'RetroAchievement Cores',
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 12),
+
+                        _buildSectionCard(
+                          icon: Icons.album_outlined,
+                          title: 'Extra Cores',
+                          subtitle: 'Additional core databases also available in Desktop Update All.',
+                          children: [
+                            _buildSwitchTile(value: _physicalDiscEnabled, onChanged: (value) => setState(() => _physicalDiscEnabled = value), title: 'Physical CD Support'),
+                            _buildSwitchTile(value: _papriumMegaDriveEnabled, onChanged: (value) => setState(() => _papriumMegaDriveEnabled = value), title: 'Paprium MegaDrive'),
+                            _buildSwitchTile(value: _mms2GbCoreEnabled, onChanged: (value) => setState(() => _mms2GbCoreEnabled = value), title: 'MMS2 GB Core'),
+                            _buildSwitchTile(value: _megaVgmDriveEnabled, onChanged: (value) => setState(() => _megaVgmDriveEnabled = value), title: 'MegaVGMDrive'),
+                          ],
+                        ),
+                        const SizedBox(height: 12),
+
+                        _buildSectionCard(
+                          icon: Icons.layers_outlined,
+                          title: 'Hybrid Cores',
+                          subtitle: 'Hybrid and Linux-assisted core sources.',
+                          children: [
+                            _buildSwitchTile(value: _dreamsterEnabled, onChanged: (value) => setState(() => _dreamsterEnabled = value), title: 'DreamSTer'),
+                            _buildSwitchTile(value: _sonicManiaMisterEnabled, onChanged: (value) => setState(() => _sonicManiaMisterEnabled = value), title: 'Sonic Mania MiSTer'),
+                            _buildSwitchTile(value: _misterDuke3dEnabled, onChanged: (value) => setState(() => _misterDuke3dEnabled = value), title: 'MiSTer Duke3D'),
+                            _buildSwitchTile(value: _misterQuakeEnabled, onChanged: (value) => setState(() => _misterQuakeEnabled = value), title: 'MiSTer Quake'),
+                            _buildSwitchTile(value: _solarusMisterEnabled, onChanged: (value) => setState(() => _solarusMisterEnabled = value), title: 'Solarus MiSTer'),
+                            _buildSwitchTile(value: _threeSArmEnabled, onChanged: (value) => setState(() => _threeSArmEnabled = value), title: '3S-ARM'),
+                            _buildSwitchTile(value: _misterFrontierEnabled, onChanged: (value) => setState(() => _misterFrontierEnabled = value), title: 'MiSTer Frontier'),
+                            const SizedBox(height: 8),
+                            DropdownButtonFormField<String>(
+                              initialValue: _misterFrontierSource,
+                              decoration: const InputDecoration(labelText: 'Filter', border: OutlineInputBorder()),
+                              items: _misterFrontierFilters.keys.map((value) => DropdownMenuItem(value: value, child: Text(value))).toList(),
+                              onChanged: _isBusy || !_misterFrontierEnabled ? null : (value) {
+                                if (value == null) return;
+                                setState(() => _misterFrontierSource = value);
+                              },
                             ),
                           ],
                         ),
@@ -1903,15 +2017,6 @@ db_url = https://raw.githubusercontent.com/theypsilon/Update_All_MiSTer/db/updat
                               title: 'RetroSpy Utility',
                             ),
                             _buildSwitchTile(
-                              value: _anime0t4kuScriptsEnabled,
-                              onChanged: (value) {
-                                setState(() {
-                                  _anime0t4kuScriptsEnabled = value;
-                                });
-                              },
-                              title: 'Anime0t4ku MiSTer Scripts',
-                            ),
-                            _buildSwitchTile(
                               value: _zaparooEnabled,
                               onChanged: (value) {
                                 setState(() {
@@ -1932,6 +2037,18 @@ db_url = https://raw.githubusercontent.com/theypsilon/Update_All_MiSTer/db/updat
                                 title: 'Enable Zaparoo Frontend',
                               ),
                             ),
+                            _buildSwitchTile(
+                              value: _anime0t4kuScriptsEnabled,
+                              onChanged: (value) {
+                                setState(() {
+                                  _anime0t4kuScriptsEnabled = value;
+                                });
+                              },
+                              title: 'Anime0t4ku MiSTer Scripts',
+                            ),
+                            _buildSwitchTile(value: _testSuite240pEnabled, onChanged: (value) => setState(() => _testSuite240pEnabled = value), title: '240P Test Suites'),
+                            _buildSwitchTile(value: _misterHifiEnabled, onChanged: (value) => setState(() => _misterHifiEnabled = value), title: 'MiSTer Hi-Fi'),
+                            _buildSwitchTile(value: _misterFinEnabled, onChanged: (value) => setState(() => _misterFinEnabled = value), title: 'MiSTerFin'),
                           ],
                         ),
                         const SizedBox(height: 12),
@@ -2058,34 +2175,6 @@ db_url = https://raw.githubusercontent.com/theypsilon/Update_All_MiSTer/db/updat
                                 icon: const Icon(Icons.tune),
                                 label: const Text('Configure Manuals'),
                               ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 12),
-
-                        _buildSectionCard(
-                          icon: Icons.groups,
-                          title: 'Community Sources',
-                          subtitle:
-                              'Community-driven sources and member content.',
-                          children: [
-                            _buildSwitchTile(
-                              value: _insertCoinEnabled,
-                              onChanged: (value) {
-                                setState(() {
-                                  _insertCoinEnabled = value;
-                                });
-                              },
-                              title: 'Insert-Coin',
-                            ),
-                            _buildSwitchTile(
-                              value: _pcnPremiumWallpapersEnabled,
-                              onChanged: (value) {
-                                setState(() {
-                                  _pcnPremiumWallpapersEnabled = value;
-                                });
-                              },
-                              title: 'PCN Premium Member Wallpapers',
                             ),
                           ],
                         ),

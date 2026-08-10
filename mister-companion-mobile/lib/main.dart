@@ -11,6 +11,7 @@ import 'screens/connection_screen.dart';
 import 'screens/device_screen.dart';
 import 'screens/install_center_screen.dart';
 import 'screens/manual_reader_screen.dart';
+import 'screens/misterzine_screen.dart';
 import 'screens/mister_settings_screen.dart';
 import 'screens/remote_screen.dart';
 import 'screens/retroachievements_screen.dart';
@@ -165,47 +166,190 @@ class _MiSTerCompanionAppState extends State<MiSTerCompanionApp>
   }
 
   ThemeData _buildTheme(Brightness brightness) {
+    final isDark = brightness == Brightness.dark;
     final scheme = ColorScheme.fromSeed(
       seedColor: _brandPurple,
       brightness: brightness,
     ).copyWith(
       primary: _brandPurple,
+      surface: isDark ? const Color(0xFF17151B) : const Color(0xFFFFFFFF),
+      surfaceContainerLow: isDark
+          ? const Color(0xFF211E27)
+          : const Color(0xFFFFFFFF),
+      surfaceContainer: isDark
+          ? const Color(0xFF28242F)
+          : const Color(0xFFF0EEF5),
+      surfaceContainerHigh: isDark
+          ? const Color(0xFF302B39)
+          : const Color(0xFFE8E5EF),
+      outlineVariant: isDark
+          ? const Color(0xFF47414F)
+          : const Color(0xFFD8D3E0),
+    );
+
+    final roundedCard = RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(20),
+      side: BorderSide(
+        color: isDark
+            ? scheme.outlineVariant.withValues(alpha: 0.65)
+            : const Color(0xFFE2DEE8),
+      ),
     );
 
     return ThemeData(
       colorScheme: scheme,
       useMaterial3: true,
-      appBarTheme: const AppBarTheme(
-        backgroundColor: _brandPurple,
-        foregroundColor: Colors.white,
+      scaffoldBackgroundColor:
+          isDark ? const Color(0xFF111014) : const Color(0xFFF5F3F8),
+      appBarTheme: AppBarTheme(
+        backgroundColor:
+            isDark ? const Color(0xFF111014) : const Color(0xFFF5F3F8),
+        foregroundColor: scheme.onSurface,
+        elevation: 0,
+        scrolledUnderElevation: 0,
+        surfaceTintColor: Colors.transparent,
+        centerTitle: false,
+        titleSpacing: 16,
+        titleTextStyle: TextStyle(
+          color: scheme.onSurface,
+          fontSize: 21,
+          fontWeight: FontWeight.w700,
+          letterSpacing: -0.3,
+        ),
+      ),
+      cardTheme: CardThemeData(
+        elevation: 0,
+        margin: EdgeInsets.zero,
+        color: scheme.surface,
+        surfaceTintColor: Colors.transparent,
+        shape: roundedCard,
+      ),
+      listTileTheme: ListTileThemeData(
+        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        iconColor: scheme.primary,
+      ),
+      inputDecorationTheme: InputDecorationTheme(
+        filled: true,
+        fillColor: scheme.surface,
+        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 15),
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(16),
+          borderSide: BorderSide(color: scheme.outlineVariant),
+        ),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(16),
+          borderSide: BorderSide(color: scheme.outlineVariant),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(16),
+          borderSide: BorderSide(color: scheme.primary, width: 1.6),
+        ),
+      ),
+      dividerTheme: DividerThemeData(
+        color: scheme.outlineVariant.withValues(alpha: 0.8),
+        space: 1,
       ),
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
           backgroundColor: _brandPurple,
           foregroundColor: Colors.white,
-          disabledBackgroundColor: _brandPurple.withValues(alpha: 0.35),
-          disabledForegroundColor: Colors.white70,
+          disabledBackgroundColor: _brandPurple.withValues(alpha: 0.28),
+          disabledForegroundColor: Colors.white60,
+          minimumSize: const Size(48, 48),
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 13),
+          elevation: 0,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(15),
+          ),
+          textStyle: const TextStyle(
+            fontSize: 14,
+            fontWeight: FontWeight.w700,
+          ),
         ),
       ),
       elevatedButtonTheme: ElevatedButtonThemeData(
         style: ElevatedButton.styleFrom(
-          backgroundColor: _brandPurple,
-          foregroundColor: Colors.white,
-          disabledBackgroundColor: _brandPurple.withValues(alpha: 0.35),
-          disabledForegroundColor: Colors.white70,
+          backgroundColor: scheme.surface,
+          foregroundColor: scheme.primary,
+          minimumSize: const Size(48, 48),
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 13),
+          elevation: 0,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(15),
+            side: BorderSide(color: scheme.outlineVariant),
+          ),
+          textStyle: const TextStyle(fontWeight: FontWeight.w700),
         ),
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
-          foregroundColor:
-              brightness == Brightness.dark ? Colors.white : _brandPurple,
-          disabledForegroundColor: brightness == Brightness.dark
-              ? Colors.white38
-              : _brandPurple.withValues(alpha: 0.45),
-          side: BorderSide(
-            color:
-                brightness == Brightness.dark ? Colors.white70 : _brandPurple,
+          foregroundColor: scheme.primary,
+          minimumSize: const Size(48, 48),
+          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+          side: BorderSide(color: scheme.outlineVariant, width: 1.2),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(15),
           ),
+          textStyle: const TextStyle(fontWeight: FontWeight.w700),
+        ),
+      ),
+      textButtonTheme: TextButtonThemeData(
+        style: TextButton.styleFrom(
+          foregroundColor: scheme.primary,
+          minimumSize: const Size(44, 44),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+          ),
+          textStyle: const TextStyle(fontWeight: FontWeight.w700),
+        ),
+      ),
+      iconButtonTheme: IconButtonThemeData(
+        style: IconButton.styleFrom(
+          minimumSize: const Size(44, 44),
+          backgroundColor: scheme.surface,
+          foregroundColor: scheme.onSurfaceVariant,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+            side: BorderSide(color: scheme.outlineVariant),
+          ),
+        ),
+      ),
+      segmentedButtonTheme: SegmentedButtonThemeData(
+        style: ButtonStyle(
+          minimumSize: const WidgetStatePropertyAll(Size(44, 44)),
+          padding: const WidgetStatePropertyAll(
+            EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          ),
+          shape: WidgetStatePropertyAll(
+            RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+          ),
+          side: WidgetStatePropertyAll(BorderSide(color: scheme.outlineVariant)),
+          textStyle: const WidgetStatePropertyAll(
+            TextStyle(fontWeight: FontWeight.w700),
+          ),
+        ),
+      ),
+      chipTheme: ChipThemeData(
+        backgroundColor: scheme.surface,
+        selectedColor: scheme.primaryContainer,
+        side: BorderSide(color: scheme.outlineVariant),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        labelStyle: const TextStyle(fontWeight: FontWeight.w600),
+      ),
+      progressIndicatorTheme: ProgressIndicatorThemeData(
+        color: scheme.primary,
+        linearTrackColor: scheme.surfaceContainerHigh,
+        linearMinHeight: 7,
+        borderRadius: BorderRadius.circular(99),
+      ),
+      navigationBarTheme: NavigationBarThemeData(
+        backgroundColor: scheme.surface,
+        indicatorColor: scheme.primaryContainer,
+        elevation: 0,
+        labelTextStyle: const WidgetStatePropertyAll(
+          TextStyle(fontWeight: FontWeight.w600),
         ),
       ),
     );
@@ -243,12 +387,15 @@ class MainNavigationScreen extends StatefulWidget {
 
 class _MainNavigationScreenState extends State<MainNavigationScreen>
     with SingleTickerProviderStateMixin {
-  static const double _menuWidth = 240;
+  static const double _menuWidth = 268;
   static const double _edgeSwipeWidth = 24;
   static const double _velocityThreshold = 700;
 
   int _selectedIndex = 0;
   String _versionLabel = '';
+
+  final ConnectionService _connectionService = ConnectionService.instance;
+  StreamSubscription<void>? _connectionStateSubscription;
 
   late final AnimationController _menuController;
   Animation<double>? _backdropAnimation;
@@ -260,6 +407,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen>
     'MiSTer Settings',
     'Remote',
     'Manual Reader',
+    'MiSTerZine',
     'RetroAchievements',
     'App Settings',
   ];
@@ -271,6 +419,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen>
     _NavItem(title: 'MiSTer Settings', icon: Icons.tune),
     _NavItem(title: 'Remote', icon: Icons.gamepad),
     _NavItem(title: 'Manual Reader', icon: Icons.menu_book),
+    _NavItem(title: 'MiSTerZine', icon: Icons.newspaper_rounded),
     _NavItem(title: 'RetroAchievements', icon: Icons.emoji_events),
     _NavItem(title: 'App Settings', icon: Icons.settings),
   ];
@@ -282,6 +431,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen>
     MiSTerSettingsScreen(),
     RemoteScreen(),
     ManualReaderScreen(),
+    MiSTerZineScreen(),
     RetroAchievementsScreen(),
     AppSettingsScreen(),
   ];
@@ -320,12 +470,17 @@ class _MainNavigationScreenState extends State<MainNavigationScreen>
       curve: Curves.easeOut,
     );
 
+    _connectionStateSubscription = _connectionService.stateChanges.listen((_) {
+      if (mounted) setState(() {});
+    });
+
     _loadVersion();
   }
 
   @override
   void dispose() {
     TabActions.toggleMenu = null;
+    _connectionStateSubscription?.cancel();
     _menuController.dispose();
     super.dispose();
   }
@@ -340,7 +495,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen>
     } catch (_) {
       if (!mounted) return;
       setState(() {
-        _versionLabel = 'v1.3.0';
+        _versionLabel = 'v4.0.0';
       });
     }
   }
@@ -449,6 +604,68 @@ class _MainNavigationScreenState extends State<MainNavigationScreen>
     };
   }
 
+  Widget _buildConnectionStatus(BuildContext context) {
+    final theme = Theme.of(context);
+    final isOnline = _connectionService.isConnected;
+    final deviceName =
+        _connectionService.connectedName ?? _connectionService.connectedHost;
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: 0.10),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: Colors.white.withValues(alpha: 0.14),
+        ),
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 10,
+            height: 10,
+            decoration: BoxDecoration(
+              color: isOnline ? const Color(0xFF69F0AE) : Colors.white54,
+              shape: BoxShape.circle,
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  isOnline ? 'Online' : 'Offline',
+                  style: theme.textTheme.labelLarge?.copyWith(
+                    color: Colors.white,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                if (isOnline && deviceName != null) ...[
+                  const SizedBox(height: 1),
+                  Text(
+                    deviceName,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: Colors.white70,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          Icon(
+            isOnline ? Icons.link_rounded : Icons.link_off_rounded,
+            size: 20,
+            color: Colors.white70,
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildMenuPanel(BuildContext context) {
     final theme = Theme.of(context);
     const menuForeground = Colors.white;
@@ -481,13 +698,18 @@ class _MainNavigationScreenState extends State<MainNavigationScreen>
                     IconButton(
                       tooltip: 'Hide menu',
                       onPressed: _toggleMenu,
-                      icon: const Icon(
-                        Icons.chevron_left,
-                        color: menuForeground,
+                      style: IconButton.styleFrom(
+                        backgroundColor: const Color(0xFF8069B7),
+                        foregroundColor: const Color(0xFFD0BCFF),
                       ),
+                      icon: const Icon(Icons.chevron_left),
                     ),
                   ],
                 ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+                child: _buildConnectionStatus(context),
               ),
               Divider(
                 height: 1,
@@ -664,16 +886,16 @@ class _MainNavigationScreenState extends State<MainNavigationScreen>
         appBar: hideGlobalAppBar
             ? null
             : AppBar(
-                backgroundColor: theme.colorScheme.primary,
-                foregroundColor: Colors.white,
+                backgroundColor: theme.colorScheme.surface,
+                foregroundColor: theme.colorScheme.onSurface,
                 leading: _isMenuFullyOpen
                     ? null
                     : IconButton(
                         tooltip: 'Show menu',
                         onPressed: _toggleMenu,
-                        icon: const Icon(
+                        icon: Icon(
                           Icons.chevron_right,
-                          color: Colors.white,
+                          color: theme.colorScheme.onSurface,
                         ),
                       ),
                 title: Text(_titles[_selectedIndex]),

@@ -399,10 +399,7 @@ class _MiSTerSettingsScreenState extends State<MiSTerSettingsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     final isConnected = _connectionService.isConnected;
-    final connectedName =
-        _connectionService.connectedName ?? _connectionService.connectedHost;
     final controlsEnabled = isConnected && !_isBusy;
     final directVideo = _settings.isDirectVideo;
 
@@ -416,34 +413,22 @@ class _MiSTerSettingsScreenState extends State<MiSTerSettingsScreen> {
           88 + MediaQuery.of(context).padding.bottom,
         ),
         children: [
-          Card(
-            child: ListTile(
-              leading: const Icon(Icons.tune),
-              title: const Text('Settings'),
-              subtitle: Text(
-                _isReconnectingAfterReboot
-                    ? 'Waiting for MiSTer to return... ($_reconnectAttempt/$_maxReconnectAttempts)'
-                    : isConnected
-                        ? 'Connected to ${connectedName ?? 'device'}'
-                        : 'No active connection',
+          if (_isReconnectingAfterReboot) ...[
+            Card(
+              child: ListTile(
+                leading: const SizedBox(
+                  width: 22,
+                  height: 22,
+                  child: CircularProgressIndicator(strokeWidth: 2.5),
+                ),
+                title: const Text('Reconnecting to MiSTer'),
+                subtitle: Text(
+                  'Waiting for MiSTer to return... ($_reconnectAttempt/$_maxReconnectAttempts)',
+                ),
               ),
-              trailing: _isBusy
-                  ? const SizedBox(
-                      width: 24,
-                      height: 24,
-                      child: CircularProgressIndicator(strokeWidth: 3),
-                    )
-                  : Chip(
-                      label: Text(
-                        isConnected ? 'Connected' : 'Disconnected',
-                        style: const TextStyle(color: Colors.white),
-                      ),
-                      backgroundColor:
-                          isConnected ? Colors.green : theme.colorScheme.primary,
-                    ),
             ),
-          ),
-          const SizedBox(height: 12),
+            const SizedBox(height: 12),
+          ],
           Card(
             child: _DropdownTile(
               title: 'INI File',

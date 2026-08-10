@@ -110,35 +110,10 @@ class _AppSettingsScreenState extends State<AppSettingsScreen> {
       return const Center(child: CircularProgressIndicator());
     }
 
-    final theme = Theme.of(context);
-    final isConnected = _connectionService.isConnected;
-    final connectedName =
-        _connectionService.connectedName ?? _connectionService.connectedHost;
 
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        Card(
-          child: ListTile(
-            leading: const Icon(Icons.settings),
-            title: const Text('App Settings Status'),
-            subtitle: Text(
-              isConnected
-                  ? 'Connected to ${connectedName ?? 'device'}'
-                  : 'No active connection',
-            ),
-            trailing: Chip(
-              label: Text(
-                isConnected ? 'Connected' : 'Disconnected',
-                style: const TextStyle(color: Colors.white),
-              ),
-              backgroundColor:
-                  isConnected ? Colors.green : theme.colorScheme.primary,
-            ),
-          ),
-        ),
-
-        const SizedBox(height: 16),
         Card(
           child: ListTile(
             leading: const Icon(Icons.bug_report),

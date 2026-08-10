@@ -405,37 +405,6 @@ class _RemoteScreenState extends State<RemoteScreen> {
     return '$installed, Latest $latest';
   }
 
-  Widget _buildConnectionPanel(BuildContext context) {
-    final theme = Theme.of(context);
-    final isConnected = _connectionService.isConnected;
-    final connectedName =
-        _connectionService.connectedName ?? _connectionService.connectedHost;
-
-    return Card(
-      child: ListTile(
-        leading: Icon(isConnected ? Icons.link : Icons.link_off),
-        title: const Text('Connection'),
-        subtitle: Text(
-          isConnected ? (connectedName ?? 'Connected') : 'No active connection',
-        ),
-        trailing: _isRefreshing
-            ? const SizedBox(
-                width: 24,
-                height: 24,
-                child: CircularProgressIndicator(strokeWidth: 3),
-              )
-            : Chip(
-                label: Text(
-                  isConnected ? 'Connected' : 'Disconnected',
-                  style: const TextStyle(color: Colors.white),
-                ),
-                backgroundColor:
-                    isConnected ? Colors.green : theme.colorScheme.primary,
-              ),
-      ),
-    );
-  }
-
   Widget _buildStatusPanel(BuildContext context) {
     final theme = Theme.of(context);
 
@@ -595,8 +564,6 @@ class _RemoteScreenState extends State<RemoteScreen> {
         child: ListView(
           padding: EdgeInsets.fromLTRB(12, 12, 12, bottomPadding),
           children: [
-            _buildConnectionPanel(context),
-            const SizedBox(height: 12),
             _buildStatusPanel(context),
             _buildDaemonPanel(context),
             _buildRemoteActionsPanel(context),
