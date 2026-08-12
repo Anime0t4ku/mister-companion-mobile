@@ -15,6 +15,8 @@ import 'screens/misterzine_screen.dart';
 import 'screens/mister_settings_screen.dart';
 import 'screens/remote_screen.dart';
 import 'screens/retroachievements_screen.dart';
+import 'models/mister_device.dart';
+import 'services/config_repository.dart';
 import 'services/connection_service.dart';
 import 'services/foreground_connection_service.dart';
 
@@ -395,7 +397,10 @@ class _MainNavigationScreenState extends State<MainNavigationScreen>
   String _versionLabel = '';
 
   final ConnectionService _connectionService = ConnectionService.instance;
+  final ConfigRepository _configRepository = ConfigRepository();
   StreamSubscription<void>? _connectionStateSubscription;
+  MiSTerDevice? _lastSuccessfulConnection;
+  bool _connectionActionBusy = false;
 
   late final AnimationController _menuController;
   Animation<double>? _backdropAnimation;
@@ -470,10 +475,10 @@ class _MainNavigationScreenState extends State<MainNavigationScreen>
       curve: Curves.easeOut,
     );
 
-    _connectionStateSubscription = _connectionService.stateChanges.listen((_) {
-      if (mounted) setState(() {});
-    });
+    _connectionStateSubscription =
+        _connectionService.stateChanges.listen(_handleConnectionStateChanged);
 
+    _loadLastSuccessfulConnection();
     _loadVersion();
   }
 
@@ -483,6 +488,83 @@ class _MainNavigationScreenState extends State<MainNavigationScreen>
     _connectionStateSubscription?.cancel();
     _menuController.dispose();
     super.dispose();
+  }
+
+  Future<void> _loadLastSuccessfulConnection() async {
+    final device = await _configRepository.loadLastSuccessfulConnection();
+    if (!mounted) return;
+
+    setState(() {
+      _lastSuccessfulConnection = device;
+    });
+  }
+
+  void _handleConnectionStateChanged(_) {
+    if (!mounted) return;
+
+    if (_connectionService.isConnected) {
+      final host = _connectionService.lastHost;
+      final name = _connectionService.lastName;
+      final username = _connectionService.lastUsername;
+      final password = _connectionService.lastPassword;
+
+      if (host != null &&
+          name != null &&
+          username != null &&
+          password != null) {
+        final device = MiSTerDevice(
+          name: name,
+          ip: host,
+          username: username,
+          password: password,
+        );
+        _lastSuccessfulConnection = device;
+        unawaited(_configRepository.saveLastSuccessfulConnection(device));
+      }
+    }
+
+    setState(() {});
+  }
+
+  Future<void> _handleConnectionMenuAction() async {
+    if (_connectionActionBusy) return;
+
+    if (_connectionService.isConnected) {
+      setState(() {
+        _connectionActionBusy = true;
+      });
+      await _connectionService.disconnect();
+      if (!mounted) return;
+      setState(() {
+        _connectionActionBusy = false;
+      });
+      return;
+    }
+
+    final device = _lastSuccessfulConnection;
+    if (device == null) return;
+
+    setState(() {
+      _connectionActionBusy = true;
+    });
+
+    final result = await _connectionService.connect(
+      name: device.name,
+      host: device.ip,
+      username: device.username,
+      password: device.password,
+    );
+
+    if (!mounted) return;
+    setState(() {
+      _connectionActionBusy = false;
+    });
+
+    if (!result.success) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(result.message)),
+      );
+    }
   }
 
   Future<void> _loadVersion() async {
@@ -495,7 +577,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen>
     } catch (_) {
       if (!mounted) return;
       setState(() {
-        _versionLabel = 'v4.0.0';
+        _versionLabel = 'v4.0.1';
       });
     }
   }
@@ -711,6 +793,39 @@ class _MainNavigationScreenState extends State<MainNavigationScreen>
                 padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
                 child: _buildConnectionStatus(context),
               ),
+              if (_connectionService.isConnected ||
+                  _lastSuccessfulConnection != null)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+                  child: ListTile(
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    leading: _connectionActionBusy
+                        ? const SizedBox(
+                            width: 24,
+                            height: 24,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: menuForeground,
+                            ),
+                          )
+                        : Icon(
+                            _connectionService.isConnected
+                                ? Icons.link_off_rounded
+                                : Icons.link_rounded,
+                            color: menuForeground,
+                          ),
+                    title: Text(
+                      _connectionService.isConnected ? 'Disconnect' : 'Connect',
+                      style: const TextStyle(color: menuForeground),
+                    ),
+                    enabled: !_connectionActionBusy,
+                    onTap: _connectionActionBusy
+                        ? null
+                        : _handleConnectionMenuAction,
+                  ),
+                ),
               Divider(
                 height: 1,
                 color: Colors.white.withValues(alpha: 0.18),

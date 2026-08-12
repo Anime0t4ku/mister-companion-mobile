@@ -418,16 +418,16 @@ class ConnectionService {
       final result = await client.run('echo connected');
       final output = utf8.decode(result).trim();
 
+      _lastHost = host;
+      _lastName = name;
+      _lastUsername = username;
+      _lastPassword = password;
+
       _setConnected(
         client: client,
         host: host,
         name: name,
       );
-
-      _lastHost = host;
-      _lastName = name;
-      _lastUsername = username;
-      _lastPassword = password;
 
       unawaited(syncForegroundConnection());
 

@@ -141,7 +141,6 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
 
     setState(() {
       _devices = [..._devices, device];
-      _lastConnected = device.name;
     });
 
     await _saveConfig();
@@ -156,7 +155,6 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
 
     setState(() {
       _devices = [..._devices, device];
-      _lastConnected = device.name;
     });
 
     await _saveConfig();

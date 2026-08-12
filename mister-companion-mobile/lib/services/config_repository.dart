@@ -41,6 +41,8 @@ class AppConfig {
 
 class ConfigRepository {
   static const String _configKey = 'mister_companion_config';
+  static const String _lastSuccessfulConnectionKey =
+      'mister_companion_last_successful_connection';
 
   Future<AppConfig> loadConfig() async {
     final prefs = await SharedPreferences.getInstance();
@@ -56,6 +58,39 @@ class ConfigRepository {
     } catch (_) {
       return AppConfig.empty();
     }
+  }
+
+  Future<MiSTerDevice?> loadLastSuccessfulConnection() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_lastSuccessfulConnectionKey);
+
+    if (raw == null || raw.isEmpty) {
+      return null;
+    }
+
+    try {
+      final decoded = jsonDecode(raw) as Map<String, dynamic>;
+      final device = MiSTerDevice.fromJson(decoded);
+      if (device.ip.isEmpty || device.username.isEmpty) {
+        return null;
+      }
+      return device;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> saveLastSuccessfulConnection(MiSTerDevice device) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(
+      _lastSuccessfulConnectionKey,
+      jsonEncode(device.toJson()),
+    );
+  }
+
+  Future<void> clearLastSuccessfulConnection() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(_lastSuccessfulConnectionKey);
   }
 
   Future<void> saveConfig(AppConfig config) async {
