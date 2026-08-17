@@ -230,16 +230,16 @@ class InstallCenterService {
           'name': 'MiSTer Quake',
           'author': 'neofreno',
           'description': 'Installs the MiSTer Quake ARM port and lets you upload the required PAK files.',
-          'source_url': 'https://github.com/neofreno/Mister_Quake',
+          'project_url': 'https://github.com/neofreno/Mister_Quake',
         }),
       );
       items.sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
     }
     if (!items.any((item) => item.handler == 'dreamster')) {
-      items.add(InstallCenterItem.fromJson(const {'id': 'dreamster', 'category': 'extras', 'type': 'extra', 'handler': 'dreamster', 'name': 'DreamSTer', 'author': 'skmp', 'description': 'DreamSTer is an emulation core that uses partial FPGA output to run Dreamcast software on MiSTer. It is currently in pre-release.', 'source_url': 'https://github.com/skmp/DreamSTer'}));
+      items.add(InstallCenterItem.fromJson(const {'id': 'dreamster', 'category': 'extras', 'type': 'extra', 'handler': 'dreamster', 'name': 'DreamSTer', 'author': 'skmp', 'description': 'DreamSTer is an emulation core that uses partial FPGA output to run Dreamcast software on MiSTer. It is currently in pre-release.', 'project_url': 'https://github.com/skmp/DreamSTer'}));
     }
     if (!items.any((item) => item.handler == 'mister_duke3d')) {
-      items.add(InstallCenterItem.fromJson(const {'id': 'mister_duke3d', 'category': 'extras', 'type': 'extra', 'handler': 'mister_duke3d', 'name': 'MiSTer Duke3D', 'author': 'neofreno', 'description': 'MiSTer Duke3D installs the Duke Nukem 3D port for MiSTer. Provide your own DUKE3D.GRP game data file.', 'source_url': 'https://github.com/neofreno/Mister_Duke3d'}));
+      items.add(InstallCenterItem.fromJson(const {'id': 'mister_duke3d', 'category': 'extras', 'type': 'extra', 'handler': 'mister_duke3d', 'name': 'MiSTer Duke3D', 'author': 'neofreno', 'description': 'MiSTer Duke3D installs the Duke Nukem 3D port for MiSTer. Provide your own DUKE3D.GRP game data file.', 'project_url': 'https://github.com/neofreno/Mister_Duke3d'}));
     }
     if (!items.any((item) => item.handler == 'physical_disc_cores')) {
       items.add(InstallCenterItem.fromJson(const {
@@ -266,6 +266,18 @@ class InstallCenterService {
     }
     if (!items.any((item) => item.handler == 'mister_hifi')) {
       items.add(InstallCenterItem.fromJson(const {'id': 'mister_hifi', 'category': 'scripts', 'type': 'script', 'handler': 'mister_hifi', 'name': 'MiSTer Hi-Fi', 'author': 'Anime0t4ku', 'description': 'A Music Player with lossless audio formats support for MiSTer FPGA.'}));
+    }
+    if (!items.any((item) => item.handler == 'disc_tools')) {
+      items.add(InstallCenterItem.fromJson(const {
+        'id': 'disc_tools',
+        'category': 'scripts',
+        'type': 'script',
+        'handler': 'disc_tools',
+        'name': 'Disc Tools',
+        'author': 'Anime0t4ku',
+        'description': 'Rip and burn optical discs directly on MiSTer FPGA.',
+        'project_url': 'https://github.com/Anime0t4ku/MiSTer-Disc-Tools',
+      }));
     }
     items.sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
 
@@ -1121,6 +1133,7 @@ class InstallCenterService {
     'solarus' => DownloaderActions.solarus,
     'collection_launcher' => DownloaderActions.collectionLauncher,
     'mister_hifi' => DownloaderActions.misterHiFi,
+    'disc_tools' => DownloaderActions.discTools,
     _ => null,
   };
 

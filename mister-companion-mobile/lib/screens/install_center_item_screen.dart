@@ -1086,6 +1086,8 @@ class _Thumbnail extends StatelessWidget {
             : Image.network(
                 imageUrl,
                 fit: BoxFit.cover,
+                cacheWidth: (width * MediaQuery.devicePixelRatioOf(context)).round(),
+                cacheHeight: (height * MediaQuery.devicePixelRatioOf(context)).round(),
                 errorBuilder: (_, __, ___) => const Icon(Icons.extension),
               ),
       ),

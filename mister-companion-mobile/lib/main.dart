@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -24,6 +25,14 @@ const _brandPurple = Color(0xFF6750A4);
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
+
+  // Android 15+ enforces edge-to-edge for apps targeting API 35+. Opt in
+  // explicitly so behavior is consistent on supported Android versions.
+  // Keep this Android-only so iOS system UI behavior is unchanged.
+  if (Platform.isAndroid) {
+    SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+  }
+
   FlutterForegroundTask.initCommunicationPort();
   runApp(const MiSTerCompanionApp());
 }

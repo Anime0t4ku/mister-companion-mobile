@@ -499,19 +499,26 @@ class _MiSTerZineDetailScreenState extends State<MiSTerZineDetailScreen> {
               borderRadius: BorderRadius.circular(18),
               child: AspectRatio(
                 aspectRatio: 4 / 3,
-                child: Container(
-                  color: theme.colorScheme.surfaceContainerHighest,
-                  child: Image.network(
-                    imageUrls[imageIndex],
-                    fit: BoxFit.contain,
-                    errorBuilder: (context, error, stack) {
-                      if (_imageCandidate + 1 < imageUrls.length) {
-                        WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) setState(() => _imageCandidate++); });
-                        return const Center(child: CircularProgressIndicator());
-                      }
-                      return const Center(child: Icon(Icons.image_not_supported_outlined, size: 42));
-                    },
-                  ),
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    final pixelRatio = MediaQuery.devicePixelRatioOf(context);
+                    return Container(
+                      color: theme.colorScheme.surfaceContainerHighest,
+                      child: Image.network(
+                        imageUrls[imageIndex],
+                        fit: BoxFit.contain,
+                        cacheWidth: (constraints.maxWidth * pixelRatio).round(),
+                        cacheHeight: (constraints.maxHeight * pixelRatio).round(),
+                        errorBuilder: (context, error, stack) {
+                          if (_imageCandidate + 1 < imageUrls.length) {
+                            WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) setState(() => _imageCandidate++); });
+                            return const Center(child: CircularProgressIndicator());
+                          }
+                          return const Center(child: Icon(Icons.image_not_supported_outlined, size: 42));
+                        },
+                      ),
+                    );
+                  },
                 ),
               ),
             ),

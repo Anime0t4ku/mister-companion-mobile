@@ -111,7 +111,12 @@ class InstallCenterItem {
 
   String get licenseName => (raw['license_name'] ?? '').toString();
   String get licenseUrl => (raw['license_url'] ?? '').toString();
-  String get sourceUrl => (raw['source_url'] ?? '').toString();
+  String get sourceUrl {
+    if (category == 'roms' || type == 'rom') {
+      return (raw['source_url'] ?? '').toString();
+    }
+    return (raw['project_url'] ?? '').toString();
+  }
   String get officialUrl => (raw['official_url'] ?? '').toString();
   String get permissionNote => (raw['permission_note'] ?? '').toString();
   String get redistributionNotes => (raw['redistribution_notes'] ?? '').toString();

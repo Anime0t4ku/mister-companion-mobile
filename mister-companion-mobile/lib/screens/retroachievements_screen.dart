@@ -905,7 +905,13 @@ class _GameIcon extends StatelessWidget {
         height: size,
         child: url.isEmpty
             ? Icon(fallback, size: size * 0.65)
-            : Image.network(url, fit: BoxFit.cover, errorBuilder: (_, __, ___) => Icon(fallback, size: size * 0.65)),
+            : Image.network(
+                url,
+                fit: BoxFit.cover,
+                cacheWidth: (size * MediaQuery.devicePixelRatioOf(context)).round(),
+                cacheHeight: (size * MediaQuery.devicePixelRatioOf(context)).round(),
+                errorBuilder: (_, __, ___) => Icon(fallback, size: size * 0.65),
+              ),
       ),
     );
   }

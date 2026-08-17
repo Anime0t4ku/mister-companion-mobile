@@ -285,9 +285,12 @@ class _StaticWallpaperPickerScreenState
         ),
       );
     } else {
+      final pixelRatio = MediaQuery.devicePixelRatioOf(context);
+      final targetWidth = (MediaQuery.sizeOf(context).width * pixelRatio).round();
       child = Image.memory(
         _previewBytes!,
         fit: BoxFit.cover,
+        cacheWidth: targetWidth,
         errorBuilder: (_, __, ___) {
           return const Center(
             child: Text(

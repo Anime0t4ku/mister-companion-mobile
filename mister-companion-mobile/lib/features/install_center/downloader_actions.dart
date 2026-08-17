@@ -55,11 +55,12 @@ class DownloaderActions {
   static const solarus = DownloaderDatabase('MultiDatabases/solarus', 'https://raw.githubusercontent.com/theypsilon/MultiDatabases_MiSTer/db/solarus/db.json');
   static const collectionLauncher = DownloaderDatabase('MultiDatabases/collection-launcher', 'https://raw.githubusercontent.com/theypsilon/MultiDatabases_MiSTer/db/collection-launcher/db.json');
   static const misterHiFi = DownloaderDatabase('MultiDatabases/mister-hifi', 'https://raw.githubusercontent.com/theypsilon/MultiDatabases_MiSTer/db/mister-hifi/db.json');
+  static const discTools = DownloaderDatabase('MultiDatabases/disc-tools', 'https://raw.githubusercontent.com/theypsilon/MultiDatabases_MiSTer/db/disc-tools/db.json');
 
   static const managedDatabases = <DownloaderDatabase>[
     threeSArm, dreamster, duke3d, megaVgmDrive, misterQuake, mms2Gb,
     paprium, sonicMania, physicalDisc, misterFin, userProfiles, solarus,
-    collectionLauncher, misterHiFi, retroAchievements, zaparoo,
+    collectionLauncher, misterHiFi, discTools, retroAchievements, zaparoo,
   ];
 
   final ConnectionService connectionService;
