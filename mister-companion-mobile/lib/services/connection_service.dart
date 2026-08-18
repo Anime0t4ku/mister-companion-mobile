@@ -160,6 +160,27 @@ class ConnectionService {
         text.contains('connection closed');
   }
 
+  bool _isIosNoRouteToHost(Object error) {
+    return Platform.isIOS &&
+        error is SocketException &&
+        error.osError?.errorCode == 65;
+  }
+
+  Future<SSHSocket> _connectSshSocket(String host) async {
+    try {
+      return await SSHSocket.connect(host, 22);
+    } catch (error) {
+      if (!_isIosNoRouteToHost(error)) {
+        rethrow;
+      }
+
+      // iOS can briefly report EHOSTUNREACH while Local Network access is
+      // being established. Retry this one specific transient failure once.
+      await Future.delayed(const Duration(milliseconds: 800));
+      return SSHSocket.connect(host, 22);
+    }
+  }
+
   bool _isClientStillUsable(SSHClient? client) {
     if (!_connected || client == null) {
       return false;
@@ -406,7 +427,7 @@ class ConnectionService {
     await disconnect(stopForegroundService: false);
 
     try {
-      final socket = await SSHSocket.connect(host, 22);
+      final socket = await _connectSshSocket(host);
 
       final client = SSHClient(
         socket,
@@ -437,6 +458,15 @@ class ConnectionService {
       );
     } catch (e) {
       await disconnect();
+
+      if (_isIosNoRouteToHost(e)) {
+        return const ConnectionResult(
+          success: false,
+          message: 'Unable to reach your MiSTer. Make sure MiSTer Companion '
+              'has Local Network access enabled in iOS Settings and that your '
+              'iPhone and MiSTer are on the same network.',
+        );
+      }
 
       return ConnectionResult(
         success: false,
