@@ -121,7 +121,11 @@ class ZapScriptsService {
     _ensureDatabaseFactory();
     Database? database;
     try {
-      database = await openDatabase(file.path, readOnly: true, singleInstance: false);
+      database = await openDatabase(
+        file.path,
+        readOnly: !Platform.isIOS,
+        singleInstance: false,
+      );
       final mediaInfo = await database.rawQuery('PRAGMA table_info("Media")');
       final mediaColumns = mediaInfo.map((row) => row['name'].toString()).toSet();
       final missingExpression = mediaColumns.contains('IsMissing')
