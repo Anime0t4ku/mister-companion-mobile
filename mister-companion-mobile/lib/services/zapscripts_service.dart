@@ -35,8 +35,13 @@ class ZapScriptsService {
   }
 
   Future<File> _cacheFile(String host) async {
-    final directory = await getApplicationSupportDirectory();
-    final folder = Directory('${directory.path}/zapscripts');
+    final String basePath;
+    if (Platform.isIOS) {
+      basePath = await getDatabasesPath();
+    } else {
+      basePath = (await getApplicationSupportDirectory()).path;
+    }
+    final folder = Directory('$basePath/zapscripts');
     await folder.create(recursive: true);
     final key = base64Url.encode(utf8.encode(host.trim().toLowerCase())).replaceAll('=', '');
     return File('${folder.path}/${key}_media.db');
