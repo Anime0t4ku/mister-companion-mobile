@@ -255,6 +255,18 @@ class InstallCenterService {
     if (!items.any((item) => item.handler == 'misterfin')) {
       items.add(InstallCenterItem.fromJson(const {'id': 'misterfin', 'category': 'scripts', 'type': 'script', 'handler': 'misterfin', 'name': 'MiSTerFin', 'author': 'MiSTerFin project', 'description': 'MiSTerFin is a Jellyfin media client for MiSTer. It runs as ARM software from the Scripts menu on the standard menu core, uses the regular MiSTer framebuffer, and plays server-transcoded media through its bundled mplayer-arm.'}));
     }
+    if (!items.any((item) => item.handler == 'mister_monitor')) {
+      items.add(InstallCenterItem.fromJson(const {
+        'id': 'mister_monitor',
+        'category': 'scripts',
+        'type': 'script',
+        'handler': 'mister_monitor',
+        'name': 'MiSTer Monitor',
+        'author': 'chipster6502',
+        'description': 'Displays real-time game artwork, game information, system statistics, storage status, and network details from MiSTer on supported ESP32-based screens. The display firmware is installed separately for the supported hardware.',
+        'project_url': 'https://github.com/chipster6502/MiSTer_monitor',
+      }));
+    }
     if (!items.any((item) => item.handler == 'user_profiles')) {
       items.add(InstallCenterItem.fromJson(const {'id': 'user_profiles', 'category': 'scripts', 'type': 'script', 'handler': 'user_profiles', 'name': 'User Profiles', 'author': 'BertSVG', 'description': 'Adds user profiles to the MiSTer FPGA Project.'}));
     }
@@ -1129,6 +1141,7 @@ class InstallCenterService {
     'physical_disc_cores' => DownloaderActions.physicalDisc,
     'retroachievement_cores' => DownloaderActions.retroAchievements,
     'misterfin' => DownloaderActions.misterFin,
+    'mister_monitor' => DownloaderActions.misterMonitor,
     'user_profiles' => DownloaderActions.userProfiles,
     'solarus' => DownloaderActions.solarus,
     'collection_launcher' => DownloaderActions.collectionLauncher,

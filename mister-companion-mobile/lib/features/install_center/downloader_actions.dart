@@ -51,6 +51,10 @@ class DownloaderActions {
   static const sonicMania = DownloaderDatabase('MultiDatabases/sonic-mania', 'https://raw.githubusercontent.com/theypsilon/MultiDatabases_MiSTer/db/sonic-mania/db.json');
   static const physicalDisc = DownloaderDatabase('MultiDatabases/physical-disc', 'https://raw.githubusercontent.com/theypsilon/MultiDatabases_MiSTer/db/physical-disc/db.json');
   static const misterFin = DownloaderDatabase('MultiDatabases/misterfin', 'https://raw.githubusercontent.com/theypsilon/MultiDatabases_MiSTer/db/misterfin/db.json.zip');
+  static const misterMonitor = DownloaderDatabase(
+    'chipster6502/MiSTer_monitor_DB',
+    'https://raw.githubusercontent.com/chipster6502/MiSTer_monitor_DB/db/db.json.zip',
+  );
   static const userProfiles = DownloaderDatabase('BertSVG/MiSTer_FPGA_User_Profiles', 'https://raw.githubusercontent.com/BertSVG/MiSTer_FPGA_User_Profiles/db/db.json.zip');
   static const solarus = DownloaderDatabase('MultiDatabases/solarus', 'https://raw.githubusercontent.com/theypsilon/MultiDatabases_MiSTer/db/solarus/db.json');
   static const collectionLauncher = DownloaderDatabase('MultiDatabases/collection-launcher', 'https://raw.githubusercontent.com/theypsilon/MultiDatabases_MiSTer/db/collection-launcher/db.json');
@@ -59,7 +63,8 @@ class DownloaderActions {
 
   static const managedDatabases = <DownloaderDatabase>[
     threeSArm, dreamster, duke3d, megaVgmDrive, misterQuake, mms2Gb,
-    paprium, sonicMania, physicalDisc, misterFin, userProfiles, solarus,
+    paprium, sonicMania, physicalDisc, misterFin, misterMonitor, userProfiles,
+    solarus,
     collectionLauncher, misterHiFi, discTools, retroAchievements, zaparoo,
   ];
 

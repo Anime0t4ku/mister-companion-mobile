@@ -5,6 +5,8 @@ import 'dart:io';
 import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 
+import 'zaparoo_service.dart';
+
 class MiSTerZineRefreshResult {
   const MiSTerZineRefreshResult({
     required this.entries,
@@ -170,7 +172,7 @@ class MiSTerZineService {
       if (!mra.startsWith('/')) {
         mra = '/media/fat/${mra.replaceFirst(RegExp(r'^/+'), '')}';
       }
-      return '**launch:$mra';
+      return mra;
     }
 
     final system = (entry['system'] ?? entry['core'] ?? '').toString().trim();
@@ -223,34 +225,12 @@ class MiSTerZineService {
 }
 
 class MiSTerZineZaparooClient {
-  const MiSTerZineZaparooClient();
+  MiSTerZineZaparooClient({ZaparooService? service})
+      : service = service ?? ZaparooService();
+
+  final ZaparooService service;
 
   Future<void> run({required String host, required String command}) async {
-    final cleanHost = host.trim();
-    if (cleanHost.isEmpty) throw StateError('No MiSTer IP is available.');
-    if (command.trim().isEmpty) throw StateError('This entry does not contain a launch target.');
-
-    WebSocket? socket;
-    try {
-      socket = await WebSocket.connect('ws://$cleanHost:7497/api/v0.1').timeout(const Duration(seconds: 5));
-      socket.add(jsonEncode({
-        'jsonrpc': '2.0',
-        'method': 'run',
-        'params': command,
-        'id': 1,
-      }));
-      final raw = await socket.first.timeout(const Duration(seconds: 5));
-      final text = raw is String ? raw : utf8.decode(raw as List<int>);
-      final decoded = jsonDecode(text);
-      if (decoded is Map && decoded['error'] != null) {
-        final error = decoded['error'];
-        final message = error is Map ? (error['message'] ?? error).toString() : error.toString();
-        throw StateError(message);
-      }
-    } finally {
-      try {
-        await socket?.close();
-      } catch (_) {}
-    }
+    await service.runCommand(host, command);
   }
 }

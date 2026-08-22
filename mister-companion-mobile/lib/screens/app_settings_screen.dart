@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../services/app_settings_service.dart';
@@ -22,6 +23,7 @@ class _AppSettingsScreenState extends State<AppSettingsScreen> {
   bool _loading = true;
   bool _keepConnectionActive = false;
   bool _changing = false;
+  bool _showZapScriptsScanNotice = true;
 
   @override
   void initState() {
@@ -40,14 +42,26 @@ class _AppSettingsScreenState extends State<AppSettingsScreen> {
   }
 
   Future<void> _load() async {
-    final enabled =
-        await AppSettingsService.instance.getKeepConnectionActive();
+    final results = await Future.wait<dynamic>([
+      AppSettingsService.instance.getKeepConnectionActive(),
+      SharedPreferences.getInstance(),
+    ]);
+    final enabled = results[0] as bool;
+    final preferences = results[1] as SharedPreferences;
 
     if (!mounted) return;
     setState(() {
       _keepConnectionActive = enabled;
+      _showZapScriptsScanNotice =
+          preferences.getBool('hide_zapscripts_scan_notice') != true;
       _loading = false;
     });
+  }
+
+  Future<void> _setZapScriptsScanNotice(bool enabled) async {
+    final preferences = await SharedPreferences.getInstance();
+    await preferences.setBool('hide_zapscripts_scan_notice', !enabled);
+    if (mounted) setState(() => _showZapScriptsScanNotice = enabled);
   }
 
 
@@ -123,6 +137,16 @@ class _AppSettingsScreenState extends State<AppSettingsScreen> {
             ),
             trailing: const Icon(Icons.open_in_new),
             onTap: _openFeedbackPage,
+          ),
+        ),
+        const SizedBox(height: 16),
+        Card(
+          child: SwitchListTile(
+            value: _showZapScriptsScanNotice,
+            onChanged: _setZapScriptsScanNotice,
+            title: const Text('Show ZapScripts scan notice'),
+            subtitle: const Text('Show the database reminder before starting a scan.'),
+            secondary: const Icon(Icons.info_outline),
           ),
         ),
         const SizedBox(height: 16),

@@ -6,6 +6,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../services/connection_service.dart';
 import '../services/misterzine_service.dart';
+import '../widgets/zaparoo_pairing_dialog.dart';
 
 const _sortOptions = <String, String>{
   'title': 'Title',
@@ -397,7 +398,7 @@ class MiSTerZineDetailScreen extends StatefulWidget {
 
 class _MiSTerZineDetailScreenState extends State<MiSTerZineDetailScreen> {
   final ConnectionService _connection = ConnectionService.instance;
-  final MiSTerZineZaparooClient _zaparoo = const MiSTerZineZaparooClient();
+  final MiSTerZineZaparooClient _zaparoo = MiSTerZineZaparooClient();
   StreamSubscription<void>? _connectionSubscription;
   late String _imageSlot;
   int _imageCandidate = 0;
@@ -448,7 +449,12 @@ class _MiSTerZineDetailScreenState extends State<MiSTerZineDetailScreen> {
     }
     setState(() => _launching = true);
     try {
-      await _zaparoo.run(host: host, command: command);
+      await runWithZaparooPairing(
+        context,
+        service: _zaparoo.service,
+        host: host,
+        action: () => _zaparoo.run(host: host, command: command),
+      );
       if (mounted) _message('Launch sent to Zaparoo.');
     } catch (e) {
       if (mounted) _message('Could not launch through Zaparoo: $e');

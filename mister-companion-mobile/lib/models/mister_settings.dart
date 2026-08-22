@@ -7,6 +7,7 @@ class MiSTerSettings {
   final String hdmiLimited;
   final String analogue;
   final String logo;
+  final String recents;
   final String font;
   final String amigavisionPreset;
   final String menuCrtPreset;
@@ -20,6 +21,7 @@ class MiSTerSettings {
     required this.hdmiLimited,
     required this.analogue,
     required this.logo,
+    required this.recents,
     required this.font,
     required this.amigavisionPreset,
     required this.menuCrtPreset,
@@ -29,12 +31,13 @@ class MiSTerSettings {
     return const MiSTerSettings(
       hdmiMode: 'HD Output (Default)',
       resolution: '1920x1080@60',
-      scaling: 'Low Latency',
+      scaling: 'Exact Refresh',
       hdmiAudio: 'Enabled',
       hdr: 'Disabled',
       hdmiLimited: 'Full Range',
       analogue: 'RGBS (SCART)',
       logo: 'Enabled',
+      recents: 'Off',
       font: 'Default',
       amigavisionPreset: 'Disabled',
       menuCrtPreset: 'Disabled',
@@ -50,6 +53,7 @@ class MiSTerSettings {
     String? hdmiLimited,
     String? analogue,
     String? logo,
+    String? recents,
     String? font,
     String? amigavisionPreset,
     String? menuCrtPreset,
@@ -63,6 +67,7 @@ class MiSTerSettings {
       hdmiLimited: hdmiLimited ?? this.hdmiLimited,
       analogue: analogue ?? this.analogue,
       logo: logo ?? this.logo,
+      recents: recents ?? this.recents,
       font: font ?? this.font,
       amigavisionPreset: amigavisionPreset ?? this.amigavisionPreset,
       menuCrtPreset: menuCrtPreset ?? this.menuCrtPreset,

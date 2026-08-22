@@ -16,6 +16,7 @@ import 'screens/misterzine_screen.dart';
 import 'screens/mister_settings_screen.dart';
 import 'screens/remote_screen.dart';
 import 'screens/retroachievements_screen.dart';
+import 'screens/zapscripts_screen.dart';
 import 'models/mister_device.dart';
 import 'services/config_repository.dart';
 import 'services/connection_service.dart';
@@ -423,6 +424,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen>
     'Manual Reader',
     'MiSTerZine',
     'RetroAchievements',
+    'ZapScripts',
     'App Settings',
   ];
 
@@ -435,6 +437,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen>
     _NavItem(title: 'Manual Reader', icon: Icons.menu_book),
     _NavItem(title: 'MiSTerZine', icon: Icons.newspaper_rounded),
     _NavItem(title: 'RetroAchievements', icon: Icons.emoji_events),
+    _NavItem(title: 'ZapScripts', icon: Icons.bolt),
     _NavItem(title: 'App Settings', icon: Icons.settings),
   ];
 
@@ -447,6 +450,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen>
     ManualReaderScreen(),
     MiSTerZineScreen(),
     RetroAchievementsScreen(),
+    ZapScriptsScreen(),
     AppSettingsScreen(),
   ];
 

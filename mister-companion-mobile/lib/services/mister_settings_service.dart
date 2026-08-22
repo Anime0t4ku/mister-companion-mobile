@@ -102,8 +102,8 @@ class MiSTerSettingsService {
 
   static const Map<String, String> scalingMap = {
     '0': 'Disabled',
-    '1': 'Low Latency',
-    '2': 'Exact Refresh',
+    '1': 'Exact Refresh',
+    '2': 'Low Latency',
   };
 
   static final Map<String, String> scalingReverseMap = {
@@ -676,7 +676,7 @@ class MiSTerSettingsService {
         : resolutionMap[videoMode] ?? '1920x1080@60';
 
     final scaling = scalingMap[(settings['vsync_adjust'] ?? '1').trim()] ??
-        'Low Latency';
+        'Exact Refresh';
 
     final dvi = (settings['dvi_mode'] ?? '0').trim();
     final hdmiAudio = dvi == '1' ? 'Disabled (DVI Mode)' : 'Enabled';
@@ -746,6 +746,10 @@ class MiSTerSettingsService {
         ? 'Disabled'
         : 'Enabled';
 
+    final recents = (settings['recents'] ?? '0').trim() == '1'
+        ? 'On'
+        : 'Off';
+
     final fontValue = (settings['font'] ?? '').trim();
     final font = fontValue.startsWith('font/')
         ? fontValue.split('/').last.trim()
@@ -760,6 +764,7 @@ class MiSTerSettingsService {
       hdmiLimited: hdmiLimited,
       analogue: analogue,
       logo: logo,
+      recents: recents,
       font: font,
       amigavisionPreset: settings['amigavision_preset'] ?? 'Disabled',
       menuCrtPreset: settings['menu_crt_preset'] ?? 'Disabled',
@@ -834,6 +839,7 @@ class MiSTerSettingsService {
     }
 
     settings['logo'] = easyValues.logo.trim() == 'Enabled' ? '1' : '0';
+    settings['recents'] = easyValues.recents.trim() == 'On' ? '1' : '0';
 
     final font = easyValues.font.trim();
     if (font.isNotEmpty && font != 'Default') {

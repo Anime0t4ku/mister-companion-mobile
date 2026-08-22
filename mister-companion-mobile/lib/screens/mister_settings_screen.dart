@@ -485,7 +485,7 @@ class _MiSTerSettingsScreenState extends State<MiSTerSettingsScreen> {
                 ),
                 const Divider(height: 1),
                 _DropdownTile(
-                  title: 'HDMI Scaling Mode',
+                  title: 'HDMI VSync Mode',
                   value: _settings.scaling,
                   items: const [
                     'Disabled',
@@ -576,6 +576,20 @@ class _MiSTerSettingsScreenState extends State<MiSTerSettingsScreen> {
                 ),
                 const Divider(height: 1),
                 _DropdownTile(
+                  title: 'Recents',
+                  value: _settings.recents,
+                  items: const [
+                    'Off',
+                    'On',
+                  ],
+                  enabled: controlsEnabled,
+                  onChanged: (value) {
+                    if (value == null) return;
+                    _updateSettings(_settings.copyWith(recents: value));
+                  },
+                ),
+                const Divider(height: 1),
+                _DropdownTile(
                   title: 'Font',
                   value: _settings.font,
                   items: [
@@ -659,7 +673,7 @@ class _MiSTerSettingsScreenState extends State<MiSTerSettingsScreen> {
               child: Padding(
                 padding: const EdgeInsets.all(16),
                 child: Text(
-                  'Direct Video is enabled, so Resolution, HDMI Scaling Mode, HDR, HDMI Range, and MiSTer Logo are disabled.',
+                  'Direct Video is enabled, so Resolution, HDMI VSync Mode, HDR, HDMI Range, and MiSTer Logo are disabled.',
                   style: Theme.of(context).textTheme.bodyMedium,
                 ),
               ),
