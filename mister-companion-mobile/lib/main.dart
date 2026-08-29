@@ -399,7 +399,7 @@ class MainNavigationScreen extends StatefulWidget {
 
 class _MainNavigationScreenState extends State<MainNavigationScreen>
     with SingleTickerProviderStateMixin {
-  static const double _menuWidth = 268;
+  static const double _menuWidth = 288;
   static const double _edgeSwipeWidth = 24;
   static const double _velocityThreshold = 700;
 
@@ -775,8 +775,10 @@ class _MainNavigationScreenState extends State<MainNavigationScreen>
           behavior: HitTestBehavior.opaque,
           onHorizontalDragUpdate: _handleCloseDragUpdate,
           onHorizontalDragEnd: _handleCloseDragEnd,
-          child: Column(
-            children: [
+          child: SingleChildScrollView(
+            primary: false,
+            child: Column(
+              children: [
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 16, 8, 12),
                 child: Row(
@@ -843,8 +845,10 @@ class _MainNavigationScreenState extends State<MainNavigationScreen>
                 height: 1,
                 color: Colors.white.withValues(alpha: 0.18),
               ),
-              Expanded(
-                child: ListView.builder(
+              ListView.builder(
+                  shrinkWrap: true,
+                  primary: false,
+                  physics: const NeverScrollableScrollPhysics(),
                   padding: const EdgeInsets.symmetric(vertical: 8),
                   itemCount: _navItems.length,
                   itemBuilder: (context, index) {
@@ -855,6 +859,10 @@ class _MainNavigationScreenState extends State<MainNavigationScreen>
                       padding:
                           const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                       child: ListTile(
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                        ),
+                        horizontalTitleGap: 12,
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(12),
                         ),
@@ -867,6 +875,9 @@ class _MainNavigationScreenState extends State<MainNavigationScreen>
                         ),
                         title: Text(
                           item.title,
+                          maxLines: 2,
+                          softWrap: true,
+                          overflow: TextOverflow.visible,
                           style: const TextStyle(color: menuForeground),
                         ),
                         selected: selected,
@@ -874,7 +885,6 @@ class _MainNavigationScreenState extends State<MainNavigationScreen>
                       ),
                     );
                   },
-                ),
               ),
               Divider(
                 height: 1,
@@ -972,7 +982,8 @@ class _MainNavigationScreenState extends State<MainNavigationScreen>
                   ),
                 ),
               ),
-            ],
+              ],
+            ),
           ),
         ),
       ),

@@ -11,14 +11,23 @@ class MiSTerSettingsLoadResult {
   final List<String> iniFiles;
   final String selectedIniFile;
   final String notice;
+  final String iniText;
 
   const MiSTerSettingsLoadResult({
     required this.settings,
     required this.fonts,
     required this.iniFiles,
     required this.selectedIniFile,
+    required this.iniText,
     this.notice = '',
   });
+}
+
+class MiSTerIniNotFoundException implements Exception {
+  const MiSTerIniNotFoundException();
+
+  @override
+  String toString() => 'No MiSTer.ini or MiSTer_*.ini files found.';
 }
 
 class MiSTerSettingsService {
@@ -77,6 +86,7 @@ class MiSTerSettingsService {
   };
 
   static const String customResolutionLabel = 'Custom Resolution';
+  static const String notSetLabel = 'Not Set';
 
   static const Map<String, String> resolutionMap = {
     '0': '1280x720@60',
@@ -115,7 +125,7 @@ class MiSTerSettingsService {
   }) async {
     final iniFiles = await scanRemoteIniFiles();
     if (iniFiles.isEmpty) {
-      throw Exception('No MiSTer.ini or MiSTer_*.ini files found.');
+      throw const MiSTerIniNotFoundException();
     }
 
     final selectedIniFile = chooseSelectedIniFile(
@@ -140,8 +150,30 @@ class MiSTerSettingsService {
       fonts: fonts,
       iniFiles: iniFiles,
       selectedIniFile: selectedIniFile,
+      iniText: iniText.replaceAll('\r\n', '\n').replaceAll('\r', '\n'),
       notice: '',
     );
+  }
+
+  Future<void> createMisterIni({required bool fromTemplate}) async {
+    if (!_connectionService.isConnected) {
+      throw Exception('No active connection.');
+    }
+
+    final existing = await scanRemoteIniFiles();
+    if (existing.isNotEmpty) {
+      return;
+    }
+
+    final text = fromTemplate ? await downloadDefaultMisterIni() : '[MiSTer]\n';
+    final result = await _connectionService.uploadText(
+      text: text,
+      remotePath: misterIniPath,
+      createDirectories: false,
+    );
+    if (!result.success) {
+      throw Exception(result.message);
+    }
   }
 
   Future<ConnectionResult> ensureMisterIniExists() async {
@@ -278,8 +310,8 @@ class MiSTerSettingsService {
     return utf8.decode(bytes, allowMalformed: true);
   }
 
-  Future<void> saveSettings(
-    MiSTerSettings settings, {
+  Future<void> saveIniText(
+    String iniText, {
     required String iniFile,
   }) async {
     final filename = normalizeIniFilename(iniFile);
@@ -287,14 +319,13 @@ class MiSTerSettingsService {
       throw Exception('Invalid INI filename.');
     }
 
-    final iniText = await _readMisterIniText(filename);
-    if (iniText == null) {
-      throw Exception('Unable to read /media/fat/$filename.');
+    var newIniText = iniText.replaceAll('\r\n', '\n').replaceAll('\r', '\n');
+    if (newIniText.trim().isEmpty) {
+      throw Exception('The INI document is empty.');
     }
-
-    final updatedSettings = buildEasyModeSettings(settings);
-    var newIniText = updateMisterIniText(iniText, updatedSettings);
-    newIniText = applyFontSettingToIniText(newIniText, settings.font);
+    if (!newIniText.endsWith('\n')) {
+      newIniText = '$newIniText\n';
+    }
 
     final writeResult = await _connectionService.uploadText(
       text: newIniText,
@@ -665,38 +696,47 @@ class MiSTerSettingsService {
   }
 
   MiSTerSettings easyModeValuesFromIniSettings(Map<String, String> settings) {
-    final directVideo = (settings['direct_video'] ?? '0').trim();
-    final hdmiMode = (directVideo == '1' || directVideo == '2')
-        ? 'Direct Video (CRT / Scaler)'
-        : 'HD Output (Default)';
+    final directVideo = (settings['direct_video'] ?? '').trim();
+    final hdmiMode = directVideo.isEmpty
+        ? notSetLabel
+        : (directVideo == '1' || directVideo == '2')
+            ? 'Direct Video (CRT / Scaler)'
+            : 'HD Output (Default)';
 
     final videoMode = (settings['video_mode'] ?? '').trim();
     final resolution = videoMode.isNotEmpty && !resolutionMap.containsKey(videoMode)
         ? customResolutionLabel
-        : resolutionMap[videoMode] ?? '1920x1080@60';
+        : resolutionMap[videoMode] ?? notSetLabel;
 
-    final scaling = scalingMap[(settings['vsync_adjust'] ?? '1').trim()] ??
-        'Exact Refresh';
+    final scaling = scalingMap[(settings['vsync_adjust'] ?? '').trim()] ??
+        notSetLabel;
 
-    final dvi = (settings['dvi_mode'] ?? '0').trim();
-    final hdmiAudio = dvi == '1' ? 'Disabled (DVI Mode)' : 'Enabled';
+    final dvi = (settings['dvi_mode'] ?? '').trim();
+    final hdmiAudio = dvi.isEmpty
+        ? notSetLabel
+        : dvi == '1' ? 'Disabled (DVI Mode)' : 'Enabled';
 
-    final hdr = (settings['hdr'] ?? '0').trim() == '1'
-        ? 'Enabled'
-        : 'Disabled';
+    final hdrValue = (settings['hdr'] ?? '').trim();
+    final hdr = hdrValue.isEmpty
+        ? notSetLabel
+        : hdrValue == '1' ? 'Enabled' : 'Disabled';
 
-    final hdmiLimited = (settings['hdmi_limited'] ?? '0').trim() == '1'
-        ? 'Limited Range'
-        : 'Full Range';
+    final limitedValue = (settings['hdmi_limited'] ?? '').trim();
+    final hdmiLimited = limitedValue.isEmpty
+        ? notSetLabel
+        : limitedValue == '1' ? 'Limited Range' : 'Full Range';
 
-    final vgaMode = (settings['vga_mode'] ?? 'rgb').trim().toLowerCase();
-    final compositeSync = (settings['composite_sync'] ?? '1').trim();
-    final vgaSog = (settings['vga_sog'] ?? '0').trim();
-    final vgaScaler = (settings['vga_scaler'] ?? '0').trim();
-    final forcedScandoubler = (settings['forced_scandoubler'] ?? '0').trim();
+    final vgaMode = (settings['vga_mode'] ?? '').trim().toLowerCase();
+    final compositeSync = (settings['composite_sync'] ?? '').trim();
+    final vgaSog = (settings['vga_sog'] ?? '').trim();
+    final vgaScaler = (settings['vga_scaler'] ?? '').trim();
+    final forcedScandoubler = (settings['forced_scandoubler'] ?? '').trim();
 
     String analogue;
-    if (vgaMode == 'rgb' &&
+    if ([vgaMode, compositeSync, vgaSog, vgaScaler, forcedScandoubler]
+        .any((value) => value.isEmpty)) {
+      analogue = notSetLabel;
+    } else if (vgaMode == 'rgb' &&
         compositeSync == '1' &&
         vgaSog == '0' &&
         vgaScaler == '0' &&
@@ -742,18 +782,20 @@ class MiSTerSettingsService {
       analogue = 'Custom';
     }
 
-    final logo = (settings['logo'] ?? '1').trim() == '0'
-        ? 'Disabled'
-        : 'Enabled';
+    final logoValue = (settings['logo'] ?? '').trim();
+    final logo = logoValue.isEmpty
+        ? notSetLabel
+        : logoValue == '0' ? 'Disabled' : 'Enabled';
 
-    final recents = (settings['recents'] ?? '0').trim() == '1'
-        ? 'On'
-        : 'Off';
+    final recentsValue = (settings['recents'] ?? '').trim();
+    final recents = recentsValue.isEmpty
+        ? notSetLabel
+        : recentsValue == '1' ? 'On' : 'Off';
 
     final fontValue = (settings['font'] ?? '').trim();
     final font = fontValue.startsWith('font/')
         ? fontValue.split('/').last.trim()
-        : 'Default';
+        : notSetLabel;
 
     return MiSTerSettings(
       hdmiMode: hdmiMode,
@@ -774,27 +816,57 @@ class MiSTerSettingsService {
   Map<String, String> buildEasyModeSettings(MiSTerSettings easyValues) {
     final settings = <String, String>{};
 
-    settings['direct_video'] =
-        easyValues.hdmiMode == 'Direct Video (CRT / Scaler)' ? '1' : '0';
+    if (easyValues.hdmiMode == notSetLabel) {
+      settings['direct_video_commented'] = '0';
+    } else {
+      settings['direct_video'] =
+          easyValues.hdmiMode == 'Direct Video (CRT / Scaler)' ? '1' : '0';
+    }
 
     final resolution = easyValues.resolution.trim();
     if (resolutionReverseMap.containsKey(resolution)) {
       settings['video_mode'] = resolutionReverseMap[resolution]!;
+    } else if (resolution == notSetLabel) {
+      settings['video_mode_commented'] = '8';
     }
 
-    settings['vsync_adjust'] =
-        scalingReverseMap[easyValues.scaling.trim()] ?? '1';
+    if (easyValues.scaling == notSetLabel) {
+      settings['vsync_adjust_commented'] = '1';
+    } else {
+      settings['vsync_adjust'] =
+          scalingReverseMap[easyValues.scaling.trim()] ?? '1';
+    }
 
-    settings['dvi_mode'] =
-        easyValues.hdmiAudio.trim() == 'Enabled' ? '0' : '1';
+    if (easyValues.hdmiAudio == notSetLabel) {
+      settings['dvi_mode_commented'] = '0';
+    } else {
+      settings['dvi_mode'] =
+          easyValues.hdmiAudio.trim() == 'Enabled' ? '0' : '1';
+    }
 
-    settings['hdr'] = easyValues.hdr.trim() == 'Enabled' ? '1' : '0';
+    if (easyValues.hdr == notSetLabel) {
+      settings['hdr_commented'] = '0';
+    } else {
+      settings['hdr'] = easyValues.hdr.trim() == 'Enabled' ? '1' : '0';
+    }
 
-    settings['hdmi_limited'] =
-        easyValues.hdmiLimited.trim() == 'Limited Range' ? '1' : '0';
+    if (easyValues.hdmiLimited == notSetLabel) {
+      settings['hdmi_limited_commented'] = '0';
+    } else {
+      settings['hdmi_limited'] =
+          easyValues.hdmiLimited.trim() == 'Limited Range' ? '1' : '0';
+    }
 
     final analogue = easyValues.analogue.trim();
-    if (analogue == 'RGBS (SCART)') {
+    if (analogue == notSetLabel) {
+      settings.addAll({
+        'vga_mode_commented': 'rgb',
+        'composite_sync_commented': '1',
+        'vga_sog_commented': '0',
+        'vga_scaler_commented': '0',
+        'forced_scandoubler_commented': '0',
+      });
+    } else if (analogue == 'RGBS (SCART)') {
       settings['vga_mode'] = 'rgb';
       settings['composite_sync'] = '1';
       settings['vga_sog'] = '0';
@@ -838,11 +910,19 @@ class MiSTerSettingsService {
       settings['forced_scandoubler'] = '0';
     }
 
-    settings['logo'] = easyValues.logo.trim() == 'Enabled' ? '1' : '0';
-    settings['recents'] = easyValues.recents.trim() == 'On' ? '1' : '0';
+    if (easyValues.logo == notSetLabel) {
+      settings['logo_commented'] = '1';
+    } else {
+      settings['logo'] = easyValues.logo.trim() == 'Enabled' ? '1' : '0';
+    }
+    if (easyValues.recents == notSetLabel) {
+      settings['recents_commented'] = '0';
+    } else {
+      settings['recents'] = easyValues.recents.trim() == 'On' ? '1' : '0';
+    }
 
     final font = easyValues.font.trim();
-    if (font.isNotEmpty && font != 'Default') {
+    if (font.isNotEmpty && font != 'Default' && font != notSetLabel) {
       settings['font'] = 'font/$font';
     } else {
       settings['font_commented'] = 'font/myfont.pf';
@@ -857,6 +937,27 @@ class MiSTerSettingsService {
         : 'Disabled';
 
     return settings;
+  }
+
+  String applyEasyModeChanges(
+    String iniText,
+    MiSTerSettings settings,
+    Set<String> settingKeys,
+  ) {
+    final allSettings = buildEasyModeSettings(settings);
+    final changes = <String, String>{};
+
+    for (final entry in allSettings.entries) {
+      final baseKey = entry.key.endsWith('_commented')
+          ? entry.key.substring(0, entry.key.length - '_commented'.length)
+          : entry.key;
+      if (settingKeys.contains(entry.key) || settingKeys.contains(baseKey)) {
+        changes[entry.key] = entry.value;
+      }
+    }
+
+    if (changes.isEmpty) return iniText;
+    return updateMisterIniText(iniText, changes);
   }
 
   ({String key, String value, bool commented}) _splitAssignmentLine(String line) {
@@ -880,6 +981,11 @@ class MiSTerSettingsService {
     );
   }
 
+  String _assignmentValueWithoutComment(String value) {
+    final commentIndex = value.indexOf(';');
+    return (commentIndex == -1 ? value : value.substring(0, commentIndex)).trim();
+  }
+
   String _lineIndent(String line) {
     final trimmedLeft = line.trimLeft();
     return line.substring(0, line.length - trimmedLeft.length);
@@ -891,9 +997,19 @@ class MiSTerSettingsService {
     String value, {
     bool commented = false,
   }) {
-    final indent = _lineIndent(existingLine);
-    final prefix = commented ? ';' : '';
-    return '$indent$prefix$key=$value';
+    final match = RegExp(
+      r'^(\s*);?\s*([^=;\s]+)(\s*=\s*)([^;]*?)(\s*)(;.*)?$',
+    ).firstMatch(existingLine);
+    if (match == null) {
+      final indent = _lineIndent(existingLine);
+      return '$indent${commented ? ';' : ''}$key=$value';
+    }
+
+    final indent = match.group(1) ?? '';
+    final equals = match.group(3) ?? '=';
+    final valueSpacing = match.group(5) ?? '';
+    final inlineComment = match.group(6) ?? '';
+    return '$indent${commented ? ';' : ''}$key$equals$value$valueSpacing$inlineComment';
   }
 
   void _appendMissingSettings(
@@ -901,6 +1017,8 @@ class MiSTerSettingsService {
     Map<String, String> updatedSettings,
     Set<String> replacedKeys,
   ) {
+    final additions = <String>[];
+
     for (final entry in updatedSettings.entries) {
       final key = entry.key;
       final value = entry.value;
@@ -909,22 +1027,27 @@ class MiSTerSettingsService {
         continue;
       }
 
+      if (key.endsWith('_commented')) {
+        continue;
+      }
+
       if (replacedKeys.contains(key)) {
         continue;
       }
 
-      if (key == 'font_commented') {
-        if (replacedKeys.contains('font') || replacedKeys.contains('font_commented')) {
-          continue;
-        }
-        newLines.add(defaultFontLine);
-        replacedKeys.add('font');
-        replacedKeys.add('font_commented');
-      } else {
-        newLines.add('$key=$value');
-        replacedKeys.add(key);
-      }
+      additions.add('$key=$value');
+      replacedKeys.add(key);
     }
+
+    if (additions.isEmpty) return;
+
+    final trailingBlankLines = <String>[];
+    while (newLines.isNotEmpty && newLines.last.trim().isEmpty) {
+      trailingBlankLines.insert(0, newLines.removeLast());
+    }
+
+    newLines.addAll(additions);
+    newLines.addAll(trailingBlankLines);
   }
 
   void _appendAmigavisionPresetBlock(
@@ -1001,9 +1124,6 @@ class MiSTerSettingsService {
             postMisterBlocksInserted = true;
           }
 
-          if (newLines.isNotEmpty && newLines.last.trim().isNotEmpty) {
-            newLines.add('');
-          }
         }
 
         inMisterSection = _isMisterSectionHeader(stripped);
@@ -1036,11 +1156,37 @@ class MiSTerSettingsService {
             }
 
             if (updatedSettings.containsKey('font_commented')) {
-              newLines.add(defaultFontLine);
+              newLines.add(
+                _formatSettingLine(
+                  line,
+                  'font',
+                  assignment.value.isNotEmpty
+                      ? _assignmentValueWithoutComment(assignment.value)
+                      : updatedSettings['font_commented']!,
+                  commented: true,
+                ),
+              );
               replacedKeys.add('font');
               replacedKeys.add('font_commented');
               continue;
             }
+          }
+
+          final commentedKey = '${key}_commented';
+          if (updatedSettings.containsKey(commentedKey)) {
+            newLines.add(
+              _formatSettingLine(
+                line,
+                key,
+                assignment.value.isNotEmpty
+                    ? _assignmentValueWithoutComment(assignment.value)
+                    : updatedSettings[commentedKey]!,
+                commented: true,
+              ),
+            );
+            replacedKeys.add(key);
+            replacedKeys.add(commentedKey);
+            continue;
           }
 
           if (updatedSettings.containsKey(key) && key != 'font_commented') {
@@ -1083,21 +1229,21 @@ class MiSTerSettingsService {
 
   String extractFontSelectionFromIniText(String iniText) {
     if (iniText.isEmpty) {
-      return 'Default';
+      return notSetLabel;
     }
 
     final regex = RegExp(
-      r'^(?!\s*;)\s*font\s*=\s*font/([^\r\n/]+\.pf)\s*$',
+      r'^(?!\s*;)\s*font\s*=\s*font/([^\r\n/]+\.pf)\s*(?:;.*)?$',
       caseSensitive: false,
       multiLine: true,
     );
 
     final match = regex.firstMatch(iniText);
     if (match != null) {
-      return match.group(1)?.trim() ?? 'Default';
+      return match.group(1)?.trim() ?? notSetLabel;
     }
 
-    return 'Default';
+    return notSetLabel;
   }
 
   String applyFontSettingToIniText(String iniText, String selectedFont) {

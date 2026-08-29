@@ -29,16 +29,16 @@ class MiSTerSettings {
 
   factory MiSTerSettings.defaults() {
     return const MiSTerSettings(
-      hdmiMode: 'HD Output (Default)',
-      resolution: '1920x1080@60',
-      scaling: 'Exact Refresh',
-      hdmiAudio: 'Enabled',
-      hdr: 'Disabled',
-      hdmiLimited: 'Full Range',
-      analogue: 'RGBS (SCART)',
-      logo: 'Enabled',
-      recents: 'Off',
-      font: 'Default',
+      hdmiMode: 'Not Set',
+      resolution: 'Not Set',
+      scaling: 'Not Set',
+      hdmiAudio: 'Not Set',
+      hdr: 'Not Set',
+      hdmiLimited: 'Not Set',
+      analogue: 'Not Set',
+      logo: 'Not Set',
+      recents: 'Not Set',
+      font: 'Not Set',
       amigavisionPreset: 'Disabled',
       menuCrtPreset: 'Disabled',
     );

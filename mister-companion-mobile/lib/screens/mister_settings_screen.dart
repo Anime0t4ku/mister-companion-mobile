@@ -34,6 +34,8 @@ class _MiSTerSettingsScreenState extends State<MiSTerSettingsScreen> {
   List<String> _fonts = const [];
   List<String> _iniFiles = const [];
   String _selectedIniFile = 'MiSTer.ini';
+  String _workingIniText = '';
+  String _loadedIniText = '';
 
   @override
   void initState() {
@@ -56,6 +58,8 @@ class _MiSTerSettingsScreenState extends State<MiSTerSettingsScreen> {
           _fonts = const [];
           _iniFiles = const [];
           _selectedIniFile = 'MiSTer.ini';
+          _workingIniText = '';
+          _loadedIniText = '';
         });
         return;
       }
@@ -64,7 +68,8 @@ class _MiSTerSettingsScreenState extends State<MiSTerSettingsScreen> {
           !_isRefreshing &&
           !_isSaving &&
           !_isRestoringDefaults &&
-          !_isReconnectingAfterReboot) {
+          !_isReconnectingAfterReboot &&
+          !_hasUnsavedChanges) {
         _refreshSettings();
       }
 
@@ -93,6 +98,7 @@ class _MiSTerSettingsScreenState extends State<MiSTerSettingsScreen> {
     if (!mounted) return;
     if (TabActivation.selectedIndex.value != _tabIndex) return;
     if (_isBusy) return;
+    if (_hasUnsavedChanges) return;
 
     _refreshSettings();
   }
@@ -107,6 +113,8 @@ class _MiSTerSettingsScreenState extends State<MiSTerSettingsScreen> {
         _fonts = const [];
         _iniFiles = const [];
         _selectedIniFile = 'MiSTer.ini';
+        _workingIniText = '';
+        _loadedIniText = '';
       });
       return;
     }
@@ -114,6 +122,8 @@ class _MiSTerSettingsScreenState extends State<MiSTerSettingsScreen> {
     setState(() {
       _isRefreshing = true;
     });
+
+    var missingIni = false;
 
     try {
       final result = await _settingsService.loadSettings(
@@ -127,6 +137,8 @@ class _MiSTerSettingsScreenState extends State<MiSTerSettingsScreen> {
         _fonts = result.fonts;
         _iniFiles = result.iniFiles;
         _selectedIniFile = result.selectedIniFile;
+        _workingIniText = result.iniText;
+        _loadedIniText = result.iniText;
       });
     } catch (e) {
       if (!mounted) return;
@@ -135,13 +147,68 @@ class _MiSTerSettingsScreenState extends State<MiSTerSettingsScreen> {
         _fonts = const [];
       });
 
-      _showMessage('Unable to load MiSTer settings: $e');
+      if (e is MiSTerIniNotFoundException) {
+        missingIni = true;
+        setState(() {
+          _settings = MiSTerSettings.defaults();
+          _iniFiles = const [];
+          _selectedIniFile = 'MiSTer.ini';
+          _workingIniText = '';
+          _loadedIniText = '';
+        });
+      } else {
+        _showMessage('Unable to load MiSTer settings: $e');
+      }
     } finally {
       if (mounted) {
         setState(() {
           _isRefreshing = false;
         });
       }
+    }
+
+    if (missingIni && mounted) {
+      await _promptToCreateMissingIni();
+    }
+  }
+
+  Future<void> _promptToCreateMissingIni() async {
+    final choice = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('No MiSTer INI File Found'),
+        content: const Text(
+          'No MiSTer configuration file was found on this device.\n\n'
+          'Would you like to create a blank MiSTer.ini, or create one using '
+          'the official MiSTer template?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Create Blank File'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Create from Template'),
+          ),
+        ],
+      ),
+    );
+
+    if (choice == null || !mounted) return;
+
+    try {
+      await _settingsService.createMisterIni(fromTemplate: choice);
+      if (!mounted) return;
+      _selectedIniFile = 'MiSTer.ini';
+      await _refreshSettings();
+    } catch (e) {
+      if (!mounted) return;
+      _showMessage('Unable to create MiSTer.ini: $e');
     }
   }
 
@@ -153,8 +220,8 @@ class _MiSTerSettingsScreenState extends State<MiSTerSettingsScreen> {
     });
 
     try {
-      await _settingsService.saveSettings(
-        _settings,
+      await _settingsService.saveIniText(
+        _workingIniText,
         iniFile: _selectedIniFile,
       );
 
@@ -380,15 +447,50 @@ class _MiSTerSettingsScreenState extends State<MiSTerSettingsScreen> {
     ).showSnackBar(SnackBar(content: Text(message)));
   }
 
-  void _updateSettings(MiSTerSettings updated) {
+  void _updateSettings(MiSTerSettings updated, Set<String> settingKeys) {
     setState(() {
       _settings = updated;
+      _workingIniText = _settingsService.applyEasyModeChanges(
+        _workingIniText,
+        updated,
+        settingKeys,
+      );
     });
   }
+
+  bool get _hasUnsavedChanges =>
+      _workingIniText.isNotEmpty && _workingIniText != _loadedIniText;
 
   Future<void> _selectIniFile(String? value) async {
     if (value == null || value.trim().isEmpty) return;
     if (value == _selectedIniFile) return;
+
+    if (_hasUnsavedChanges) {
+      final switchIni =
+          await showDialog<bool>(
+            context: context,
+            builder: (context) => AlertDialog(
+              title: const Text('Unsaved MiSTer Settings'),
+              content: Text(
+                'You have unsaved changes to $_selectedIniFile.\n\n'
+                'Switching to $value will discard those changes. '
+                'Do you want to continue?',
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.of(context).pop(false),
+                  child: const Text('Cancel'),
+                ),
+                FilledButton(
+                  onPressed: () => Navigator.of(context).pop(true),
+                  child: const Text('Switch INI'),
+                ),
+              ],
+            ),
+          ) ??
+          false;
+      if (!switchIni || !mounted) return;
+    }
 
     setState(() {
       _selectedIniFile = value;
@@ -400,7 +502,7 @@ class _MiSTerSettingsScreenState extends State<MiSTerSettingsScreen> {
   @override
   Widget build(BuildContext context) {
     final isConnected = _connectionService.isConnected;
-    final controlsEnabled = isConnected && !_isBusy;
+    final controlsEnabled = isConnected && !_isBusy && _iniFiles.isNotEmpty;
     final directVideo = _settings.isDirectVideo;
 
     return RefreshIndicator(
@@ -446,13 +548,18 @@ class _MiSTerSettingsScreenState extends State<MiSTerSettingsScreen> {
                   title: 'HDMI Mode',
                   value: _settings.hdmiMode,
                   items: const [
+                    MiSTerSettingsService.notSetLabel,
                     'HD Output (Default)',
                     'Direct Video (CRT / Scaler)',
                   ],
                   enabled: controlsEnabled,
+                  disabledItems: const {MiSTerSettingsService.notSetLabel},
                   onChanged: (value) {
                     if (value == null) return;
-                    _updateSettings(_settings.copyWith(hdmiMode: value));
+                    _updateSettings(
+                      _settings.copyWith(hdmiMode: value),
+                      {'direct_video'},
+                    );
                   },
                 ),
                 const Divider(height: 1),
@@ -460,6 +567,7 @@ class _MiSTerSettingsScreenState extends State<MiSTerSettingsScreen> {
                   title: 'Resolution',
                   value: _settings.resolution,
                   items: const [
+                    MiSTerSettingsService.notSetLabel,
                     '1280x720@60',
                     '1024x768@60',
                     '720x480@60',
@@ -478,9 +586,16 @@ class _MiSTerSettingsScreenState extends State<MiSTerSettingsScreen> {
                     MiSTerSettingsService.customResolutionLabel,
                   ],
                   enabled: controlsEnabled && !directVideo,
+                  disabledItems: const {
+                    MiSTerSettingsService.notSetLabel,
+                    MiSTerSettingsService.customResolutionLabel,
+                  },
                   onChanged: (value) {
                     if (value == null) return;
-                    _updateSettings(_settings.copyWith(resolution: value));
+                    _updateSettings(
+                      _settings.copyWith(resolution: value),
+                      {'video_mode'},
+                    );
                   },
                 ),
                 const Divider(height: 1),
@@ -488,14 +603,19 @@ class _MiSTerSettingsScreenState extends State<MiSTerSettingsScreen> {
                   title: 'HDMI VSync Mode',
                   value: _settings.scaling,
                   items: const [
+                    MiSTerSettingsService.notSetLabel,
                     'Disabled',
                     'Low Latency',
                     'Exact Refresh',
                   ],
                   enabled: controlsEnabled && !directVideo,
+                  disabledItems: const {MiSTerSettingsService.notSetLabel},
                   onChanged: (value) {
                     if (value == null) return;
-                    _updateSettings(_settings.copyWith(scaling: value));
+                    _updateSettings(
+                      _settings.copyWith(scaling: value),
+                      {'vsync_adjust'},
+                    );
                   },
                 ),
                 const Divider(height: 1),
@@ -503,13 +623,18 @@ class _MiSTerSettingsScreenState extends State<MiSTerSettingsScreen> {
                   title: 'HDMI Audio',
                   value: _settings.hdmiAudio,
                   items: const [
+                    MiSTerSettingsService.notSetLabel,
                     'Enabled',
                     'Disabled (DVI Mode)',
                   ],
                   enabled: controlsEnabled,
+                  disabledItems: const {MiSTerSettingsService.notSetLabel},
                   onChanged: (value) {
                     if (value == null) return;
-                    _updateSettings(_settings.copyWith(hdmiAudio: value));
+                    _updateSettings(
+                      _settings.copyWith(hdmiAudio: value),
+                      {'dvi_mode'},
+                    );
                   },
                 ),
                 const Divider(height: 1),
@@ -517,13 +642,18 @@ class _MiSTerSettingsScreenState extends State<MiSTerSettingsScreen> {
                   title: 'HDR',
                   value: _settings.hdr,
                   items: const [
+                    MiSTerSettingsService.notSetLabel,
                     'Disabled',
                     'Enabled',
                   ],
                   enabled: controlsEnabled && !directVideo,
+                  disabledItems: const {MiSTerSettingsService.notSetLabel},
                   onChanged: (value) {
                     if (value == null) return;
-                    _updateSettings(_settings.copyWith(hdr: value));
+                    _updateSettings(
+                      _settings.copyWith(hdr: value),
+                      {'hdr'},
+                    );
                   },
                 ),
                 const Divider(height: 1),
@@ -531,13 +661,18 @@ class _MiSTerSettingsScreenState extends State<MiSTerSettingsScreen> {
                   title: 'HDMI Range',
                   value: _settings.hdmiLimited,
                   items: const [
+                    MiSTerSettingsService.notSetLabel,
                     'Full Range',
                     'Limited Range',
                   ],
                   enabled: controlsEnabled && !directVideo,
+                  disabledItems: const {MiSTerSettingsService.notSetLabel},
                   onChanged: (value) {
                     if (value == null) return;
-                    _updateSettings(_settings.copyWith(hdmiLimited: value));
+                    _updateSettings(
+                      _settings.copyWith(hdmiLimited: value),
+                      {'hdmi_limited'},
+                    );
                   },
                 ),
                 const Divider(height: 1),
@@ -545,6 +680,7 @@ class _MiSTerSettingsScreenState extends State<MiSTerSettingsScreen> {
                   title: 'Analogue Output',
                   value: _settings.analogue,
                   items: const [
+                    MiSTerSettingsService.notSetLabel,
                     'RGBS (SCART)',
                     'RGBHV (VGA 15 kHz)',
                     'RGsB (Sync-on-Green)',
@@ -555,9 +691,22 @@ class _MiSTerSettingsScreenState extends State<MiSTerSettingsScreen> {
                     'Custom',
                   ],
                   enabled: controlsEnabled,
+                  disabledItems: const {
+                    MiSTerSettingsService.notSetLabel,
+                    'Custom',
+                  },
                   onChanged: (value) {
                     if (value == null) return;
-                    _updateSettings(_settings.copyWith(analogue: value));
+                    _updateSettings(
+                      _settings.copyWith(analogue: value),
+                      {
+                        'vga_mode',
+                        'composite_sync',
+                        'vga_sog',
+                        'vga_scaler',
+                        'forced_scandoubler',
+                      },
+                    );
                   },
                 ),
                 const Divider(height: 1),
@@ -565,13 +714,18 @@ class _MiSTerSettingsScreenState extends State<MiSTerSettingsScreen> {
                   title: 'MiSTer Logo',
                   value: _settings.logo,
                   items: const [
+                    MiSTerSettingsService.notSetLabel,
                     'Enabled',
                     'Disabled',
                   ],
                   enabled: controlsEnabled && !directVideo,
+                  disabledItems: const {MiSTerSettingsService.notSetLabel},
                   onChanged: (value) {
                     if (value == null) return;
-                    _updateSettings(_settings.copyWith(logo: value));
+                    _updateSettings(
+                      _settings.copyWith(logo: value),
+                      {'logo'},
+                    );
                   },
                 ),
                 const Divider(height: 1),
@@ -579,13 +733,18 @@ class _MiSTerSettingsScreenState extends State<MiSTerSettingsScreen> {
                   title: 'Recents',
                   value: _settings.recents,
                   items: const [
+                    MiSTerSettingsService.notSetLabel,
                     'Off',
                     'On',
                   ],
                   enabled: controlsEnabled,
+                  disabledItems: const {MiSTerSettingsService.notSetLabel},
                   onChanged: (value) {
                     if (value == null) return;
-                    _updateSettings(_settings.copyWith(recents: value));
+                    _updateSettings(
+                      _settings.copyWith(recents: value),
+                      {'recents'},
+                    );
                   },
                 ),
                 const Divider(height: 1),
@@ -593,16 +752,26 @@ class _MiSTerSettingsScreenState extends State<MiSTerSettingsScreen> {
                   title: 'Font',
                   value: _settings.font,
                   items: [
+                    MiSTerSettingsService.notSetLabel,
                     'Default',
-                    ..._fonts.where((font) => font != 'Default'),
+                    ..._fonts.where(
+                      (font) =>
+                          font != 'Default' &&
+                          font != MiSTerSettingsService.notSetLabel,
+                    ),
                     if (_settings.font != 'Default' &&
+                        _settings.font != MiSTerSettingsService.notSetLabel &&
                         !_fonts.contains(_settings.font))
                       _settings.font,
                   ],
                   enabled: controlsEnabled,
+                  disabledItems: const {MiSTerSettingsService.notSetLabel},
                   onChanged: (value) {
                     if (value == null) return;
-                    _updateSettings(_settings.copyWith(font: value));
+                    _updateSettings(
+                      _settings.copyWith(font: value),
+                      {'font'},
+                    );
                   },
                 ),
                 const Divider(height: 1),
@@ -618,6 +787,7 @@ class _MiSTerSettingsScreenState extends State<MiSTerSettingsScreen> {
                     if (value == null) return;
                     _updateSettings(
                       _settings.copyWith(amigavisionPreset: value),
+                      {MiSTerSettingsService.amigavisionPresetKey},
                     );
                   },
                 ),
@@ -635,7 +805,10 @@ class _MiSTerSettingsScreenState extends State<MiSTerSettingsScreen> {
                   enabled: controlsEnabled,
                   onChanged: (value) {
                     if (value == null) return;
-                    _updateSettings(_settings.copyWith(menuCrtPreset: value));
+                    _updateSettings(
+                      _settings.copyWith(menuCrtPreset: value),
+                      {MiSTerSettingsService.menuCrtPresetKey},
+                    );
                   },
                 ),
               ],
@@ -689,6 +862,7 @@ class _DropdownTile extends StatelessWidget {
   final String title;
   final String value;
   final List<String> items;
+  final Set<String> disabledItems;
   final bool enabled;
   final ValueChanged<String?> onChanged;
 
@@ -696,6 +870,7 @@ class _DropdownTile extends StatelessWidget {
     required this.title,
     required this.value,
     required this.items,
+    this.disabledItems = const {},
     required this.enabled,
     required this.onChanged,
   });
@@ -713,6 +888,7 @@ class _DropdownTile extends StatelessWidget {
             .map(
               (item) => DropdownMenuItem<String>(
                 value: item,
+                enabled: !disabledItems.contains(item),
                 child: Text(
                   item,
                   overflow: TextOverflow.ellipsis,
