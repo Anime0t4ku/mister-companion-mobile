@@ -470,6 +470,16 @@ Replace it with main=MiSTer_Physical-CD?''',
           return const StreamedCommandResult(success: true, output: '', error: '');
         },
       );
+    } else if (kind == 'dvd_libdvdcss') {
+      await _runTaskScreen(
+        title: 'Upload libdvdcss.so.2',
+        runningLabel: 'Uploading libdvdcss.so.2...',
+        completedLabel: 'libdvdcss.so.2 uploaded successfully.',
+        taskRunner: (onLogLine) async {
+          await widget.installCenterService.uploadDvdPlayerLibdvdcss(selectedPath, onLogLine);
+          return const StreamedCommandResult(success: true, output: '', error: '');
+        },
+      );
     }
   }
 
@@ -854,6 +864,8 @@ Replace it with main=MiSTer_Physical-CD?''',
         actions.add(ScriptAction(label: extra['afs_present'] == true ? 'SF33RD.AFS Uploaded' : 'Upload SF33RD.AFS', onPressed: disabled || extra['upload_enabled'] != true ? null : () => _uploadExtraFile('3s_afs')));
       } else if (item.handler == 'sonic_mania_mister') {
         actions.add(ScriptAction(label: extra['data_file_present'] == true ? 'Data.rsdk Uploaded' : 'Upload Data.rsdk', onPressed: disabled || extra['upload_enabled'] != true ? null : () => _uploadExtraFile('sonic_data')));
+      } else if (item.handler == 'dvd_player') {
+        actions.add(ScriptAction(label: extra['libdvdcss_present'] == true ? 'libdvdcss.so.2 Uploaded' : 'Upload libdvdcss.so.2', onPressed: disabled || extra['upload_enabled'] != true ? null : () => _uploadExtraFile('dvd_libdvdcss')));
       } else if (item.handler == 'retroachievement_cores') {
         actions.add(ScriptAction(label: 'Edit Config', onPressed: disabled || extra['edit_config_enabled'] != true ? null : _editRaCoresConfig));
       } else if (item.handler == 'zaparoo_frontend') {

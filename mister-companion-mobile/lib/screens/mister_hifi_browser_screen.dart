@@ -90,11 +90,15 @@ class _MisterHiFiBrowserScreenState extends State<MisterHiFiBrowserScreen> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
+  Widget build(BuildContext context) {
+    final isLandscape = MediaQuery.orientationOf(context) == Orientation.landscape;
+    final pagePadding = isLandscape ? 8.0 : 16.0;
+
+    return Scaffold(
         appBar: AppBar(title: const Text('MiSTer Hi-Fi')),
         body: Column(children: [
           Padding(
-            padding: const EdgeInsets.all(16),
+            padding: EdgeInsets.all(pagePadding),
             child: Column(children: [
               DropdownButtonFormField<String>(
                 initialValue: _source.isEmpty ? null : _source,
@@ -111,6 +115,8 @@ class _MisterHiFiBrowserScreenState extends State<MisterHiFiBrowserScreen> {
               ),
               if (_path.isNotEmpty && _path != _rootPath)
                 ListTile(
+                  dense: isLandscape,
+                  visualDensity: isLandscape ? VisualDensity.compact : null,
                   contentPadding: EdgeInsets.zero,
                   leading: const Icon(Icons.arrow_upward),
                   title: const Text('Up'),
@@ -124,7 +130,7 @@ class _MisterHiFiBrowserScreenState extends State<MisterHiFiBrowserScreen> {
             ]),
           ),
           if (_loading) const LinearProgressIndicator(),
-          if (_error != null) Padding(padding: const EdgeInsets.all(16), child: Text(_error!)),
+          if (_error != null) Padding(padding: EdgeInsets.all(pagePadding), child: Text(_error!)),
           Expanded(
             child: ListView.builder(
               itemCount: _items.length,
@@ -143,4 +149,5 @@ class _MisterHiFiBrowserScreenState extends State<MisterHiFiBrowserScreen> {
           ),
         ]),
       );
+  }
 }

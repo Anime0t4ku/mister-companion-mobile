@@ -837,6 +837,7 @@ class _RemoteGameBrowserScreenState extends State<_RemoteGameBrowserScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final isLandscape = MediaQuery.orientationOf(context) == Orientation.landscape;
     final query = _search.text.trim().toLowerCase();
     final visible = _entries.where((e) => query.isEmpty || e.name.toLowerCase().contains(query)).toList();
     return PopScope(
@@ -852,10 +853,15 @@ class _RemoteGameBrowserScreenState extends State<_RemoteGameBrowserScreen> {
         body: Column(
           children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
+              padding: EdgeInsets.fromLTRB(12, isLandscape ? 6 : 12, 12, 4),
               child: TextField(
                 controller: _search,
-                decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'Search this folder', border: OutlineInputBorder()),
+                decoration: InputDecoration(
+                  prefixIcon: const Icon(Icons.search),
+                  hintText: 'Search this folder',
+                  border: const OutlineInputBorder(),
+                  isDense: isLandscape,
+                ),
               ),
             ),
             if (_loading) const LinearProgressIndicator(),

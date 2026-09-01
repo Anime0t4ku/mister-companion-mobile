@@ -291,6 +291,32 @@ class InstallCenterService {
         'project_url': 'https://github.com/Anime0t4ku/MiSTer-Disc-Tools',
       }));
     }
+    if (!items.any((item) => item.handler == 'mister_dvd')) {
+      items.add(InstallCenterItem.fromJson(const {
+        'id': 'mister_dvd',
+        'category': 'extras',
+        'type': 'extra',
+        'handler': 'mister_dvd',
+        'name': 'MiSTer DVD',
+        'author': 'owenb321',
+        'description': 'An FPGA DVD-Video core based on MPEG2FPGA.',
+        'project_url': 'https://github.com/owenb321/MiSTer_DVD',
+        'thumbnail': 'assets/thumbnails/extras/mister_dvd.png',
+      }));
+    }
+    if (!items.any((item) => item.handler == 'dvd_player')) {
+      items.add(InstallCenterItem.fromJson(const {
+        'id': 'dvd_player',
+        'category': 'extras',
+        'type': 'extra',
+        'handler': 'dvd_player',
+        'name': 'DVD-Player',
+        'author': 'joedaniels198512-gif',
+        'description': 'A hybrid DVD-Video core combining an FPGA companion core with ARM-side DVD playback and navigation.',
+        'project_url': 'https://github.com/joedaniels198512-gif/dvd-core',
+        'thumbnail': 'assets/thumbnails/extras/dvd_player.png',
+      }));
+    }
     items.sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
 
     return InstallCenterCatalog(
@@ -946,23 +972,42 @@ class InstallCenterService {
         effectiveConfigured &&
         !(base.extra['physical_ini_present'] == true) &&
         !legacyPhysicalIni;
+    final managedIni = _managedIniForHandler(handler);
+    final managedIniPresent = installed && managedIni != null
+        ? await _managedIniEntryPresent(managedIni.$1, managedIni.$2)
+        : true;
+    final missingManagedIni = installed && managedIni != null && !managedIniPresent;
     final preservePartial = downloaderState?.recognized != true &&
         base.kind == InstallCenterStatusKind.partial;
-    final kind = update
+    final visibleUpdate = missingManagedIni ? false : update;
+    final kind = visibleUpdate
         ? InstallCenterStatusKind.updateAvailable
         : preservePartial
             ? InstallCenterStatusKind.partial
             : installed
                 ? InstallCenterStatusKind.installed
                 : InstallCenterStatusKind.notInstalled;
-    final installLabel = missingPhysicalIni
+    final installLabel = (missingPhysicalIni || missingManagedIni)
         ? 'Add INI Entry'
-        : update
+        : visibleUpdate
             ? 'Update'
             : installed
                 ? 'Installed'
                 : 'Install';
     final extraValues = <String, dynamic>{...base.extra};
+    if (handler == 'dvd_player' && installed) {
+      try {
+        final css = await connectionService.runCommand(
+          "test -f '/media/fat/DVD/lib/libdvdcss.so.2' && echo yes || echo no",
+        );
+        final present = css.message.trim() == 'yes';
+        extraValues['libdvdcss_present'] = present;
+        extraValues['upload_enabled'] = !present;
+      } catch (_) {
+        extraValues['libdvdcss_present'] = false;
+        extraValues['upload_enabled'] = true;
+      }
+    }
     if (handler == 'mister_hifi' && installed) {
       try {
         final smb = await connectionService.runCommand(
@@ -977,12 +1022,12 @@ class InstallCenterService {
     return InstallCenterStatus(
       kind: kind,
       installed: installed,
-      updateAvailable: update,
-      installEnabled: !installed || update || missingPhysicalIni || preservePartial,
+      updateAvailable: visibleUpdate,
+      installEnabled: !installed || update || missingPhysicalIni || missingManagedIni || preservePartial,
       uninstallEnabled: installed || effectiveConfigured,
-      statusText: missingPhysicalIni
+      statusText: (missingPhysicalIni || missingManagedIni)
           ? 'MiSTer.ini entry missing'
-          : update
+          : visibleUpdate
               ? 'Update available'
               : preservePartial
                   ? 'Missing files'
@@ -1147,6 +1192,8 @@ class InstallCenterService {
     'collection_launcher' => DownloaderActions.collectionLauncher,
     'mister_hifi' => DownloaderActions.misterHiFi,
     'disc_tools' => DownloaderActions.discTools,
+    'mister_dvd' => DownloaderActions.misterDvd,
+    'dvd_player' => DownloaderActions.dvdPlayer,
     _ => null,
   };
 
@@ -1417,11 +1464,26 @@ class InstallCenterService {
           await _prepareDownloaderMigration(item.handler, onLogLine);
         }
         await _ensurePhysicalDiscIni(onLogLine);
-      } else if (!configured) {
-        await _prepareDownloaderMigration(item.handler, onLogLine);
+      } else {
+        final managedIni = _managedIniForHandler(item.handler);
+        if (configured && managedIni != null) {
+          final states = await _cheapDownloaderInstallationStates([downloaderDatabase]);
+          if (states[downloaderDatabase.id]?.installed == true &&
+              !await _managedIniEntryPresent(managedIni.$1, managedIni.$2)) {
+            await _ensureManagedIniEntry(managedIni.$1, managedIni.$2, onLogLine);
+            return _successResult();
+          }
+        }
+        if (!configured) {
+          await _prepareDownloaderMigration(item.handler, onLogLine);
+        }
       }
       final result = await _downloaderActions.runOnly(downloaderDatabase, onLogLine);
       if (result.success) {
+        final managedIni = _managedIniForHandler(item.handler);
+        if (managedIni != null) {
+          await _ensureManagedIniEntry(managedIni.$1, managedIni.$2, onLogLine);
+        }
         if (item.handler == 'dreamster') await connectionService.runCommand('mkdir -p /media/fat/games/Dreamcast');
         if (item.handler == 'retroachievement_cores') {
           await _desktopExtrasActions.ensureRaCoresConfig(onLogLine);
@@ -1506,6 +1568,8 @@ class InstallCenterService {
         await _downloaderActions.removeSection(downloaderDatabase);
         if (item.handler == 'retroachievement_cores') await _removeRaMisterIni(onLogLine);
         if (item.handler == 'physical_disc_cores') await _removePhysicalDiscIni(onLogLine);
+        final managedIni = _managedIniForHandler(item.handler);
+        if (managedIni != null) await _removeManagedIniEntry(managedIni.$1, managedIni.$2, onLogLine);
         return _successResult();
       }
       final result = await _downloaderActions.uninstall(downloaderDatabase, onLogLine, force: forceDownloader);
@@ -1513,6 +1577,16 @@ class InstallCenterService {
       if (result.success) {
         if (item.handler == 'retroachievement_cores') await _removeRaMisterIni(onLogLine);
         if (item.handler == 'physical_disc_cores') await _removePhysicalDiscIni(onLogLine);
+        final managedIni = _managedIniForHandler(item.handler);
+        if (managedIni != null) await _removeManagedIniEntry(managedIni.$1, managedIni.$2, onLogLine);
+        if (item.handler == 'dvd_player') {
+          final css = await connectionService.runCommand(
+            "test -f '/media/fat/DVD/lib/libdvdcss.so.2' && echo yes || echo no",
+          );
+          if (css.message.trim() == 'yes') {
+            onLogLine('Preserved user library: /media/fat/DVD/lib/libdvdcss.so.2');
+          }
+        }
       }
       return result;
     }
@@ -2210,6 +2284,162 @@ class InstallCenterService {
       ('syncthing', 'disable_service') => _syncthingActions.disableStartOnBoot(onLogLine),
       _ => Future.value(_unsupportedResult()),
     };
+  }
+
+  (String, String)? _managedIniForHandler(String handler) => switch (handler) {
+    'mister_dvd' => ('DVD', 'MiSTer_DVDcss'),
+    'dvd_player' => ('DVD-Player', 'MiSTer_DVD'),
+    _ => null,
+  };
+
+  Future<String> _readMisterIni() async {
+    final bytes = await connectionService.readRemoteBytes('/media/fat/MiSTer.ini');
+    if (bytes == null || bytes.isEmpty) return '';
+    return utf8.decode(bytes, allowMalformed: true).replaceAll('\r\n', '\n');
+  }
+
+  bool _iniEntryPresentInText(String text, String section, String mainValue) {
+    var inSection = false;
+    for (final rawLine in text.replaceAll('\r\n', '\n').split('\n')) {
+      final line = rawLine.trim();
+      final sectionMatch = RegExp(r'^\[([^\]]+)\]').firstMatch(line);
+      if (sectionMatch != null) {
+        inSection = sectionMatch.group(1)!.trim().toLowerCase() == section.toLowerCase();
+        continue;
+      }
+      if (!inSection) continue;
+      final mainMatch = RegExp(r'^main\s*=\s*([^;#]+)', caseSensitive: false).firstMatch(line);
+      if (mainMatch != null && mainMatch.group(1)!.trim() == mainValue) return true;
+    }
+    return false;
+  }
+
+  Future<bool> _managedIniEntryPresent(String section, String mainValue) async {
+    return _iniEntryPresentInText(await _readMisterIni(), section, mainValue);
+  }
+
+  String _ensureManagedIniEntryText(String text, String section, String mainValue) {
+    final normalized = text.replaceAll('\r\n', '\n');
+    if (_iniEntryPresentInText(normalized, section, mainValue)) return normalized;
+    final lines = normalized.split('\n');
+    final output = <String>[];
+    var inTarget = false;
+    var foundTarget = false;
+    var wroteMain = false;
+    for (final rawLine in lines) {
+      final trimmed = rawLine.trim();
+      final sectionMatch = RegExp(r'^\[([^\]]+)\]').firstMatch(trimmed);
+      if (sectionMatch != null) {
+        if (inTarget && !wroteMain) {
+          output.add('main=$mainValue');
+          wroteMain = true;
+        }
+        inTarget = sectionMatch.group(1)!.trim().toLowerCase() == section.toLowerCase();
+        if (inTarget) {
+          foundTarget = true;
+          wroteMain = false;
+        }
+        output.add(rawLine);
+        continue;
+      }
+      if (inTarget && RegExp(r'^\s*main\s*=', caseSensitive: false).hasMatch(rawLine)) {
+        if (!wroteMain) {
+          output.add('main=$mainValue');
+          wroteMain = true;
+        }
+        continue;
+      }
+      output.add(rawLine);
+    }
+    if (inTarget && !wroteMain) output.add('main=$mainValue');
+    if (!foundTarget) {
+      while (output.isNotEmpty && output.last.isEmpty) {
+        output.removeLast();
+      }
+      if (output.isNotEmpty) output.add('');
+      output.add('[$section]');
+      output.add('main=$mainValue');
+    }
+    return '${output.join('\n').replaceFirst(RegExp(r'\n+$'), '')}\n';
+  }
+
+  String _removeManagedIniEntryText(String text, String section, String mainValue) {
+    final normalized = text.replaceAll('\r\n', '\n');
+    final lines = normalized.split('\n');
+    final output = <String>[];
+    var index = 0;
+    while (index < lines.length) {
+      final line = lines[index];
+      final match = RegExp(r'^\s*\[([^\]]+)\]').firstMatch(line);
+      if (match == null || match.group(1)!.trim().toLowerCase() != section.toLowerCase()) {
+        output.add(line);
+        index++;
+        continue;
+      }
+      final block = <String>[line];
+      index++;
+      while (index < lines.length && !RegExp(r'^\s*\[[^\]]+\]').hasMatch(lines[index])) {
+        block.add(lines[index]);
+        index++;
+      }
+      var removed = false;
+      final keptBody = <String>[];
+      for (final bodyLine in block.skip(1)) {
+        final mainMatch = RegExp(r'^\s*main\s*=\s*([^;#]+)', caseSensitive: false).firstMatch(bodyLine);
+        if (!removed && mainMatch != null && mainMatch.group(1)!.trim() == mainValue) {
+          removed = true;
+          continue;
+        }
+        keptBody.add(bodyLine);
+      }
+      if (!removed) {
+        output.addAll(block);
+      } else if (keptBody.any((line) => line.trim().isNotEmpty)) {
+        output.add(block.first);
+        output.addAll(keptBody);
+      }
+    }
+    var updated = output.join('\n').replaceAll(RegExp(r'\n{3,}'), '\n\n').replaceFirst(RegExp(r'^\n+|\n+$'), '');
+    if (updated.isNotEmpty) updated += '\n';
+    return updated;
+  }
+
+  Future<void> _ensureManagedIniEntry(String section, String mainValue, void Function(String) log) async {
+    final current = await _readMisterIni();
+    final updated = _ensureManagedIniEntryText(current, section, mainValue);
+    if (updated == current) return;
+    final result = await connectionService.uploadText(text: updated, remotePath: '/media/fat/MiSTer.ini');
+    if (!result.success) throw Exception('Could not update MiSTer.ini: ${result.message}');
+    log('Added [$section] main=$mainValue to MiSTer.ini.');
+  }
+
+  Future<void> _removeManagedIniEntry(String section, String mainValue, void Function(String) log) async {
+    final current = await _readMisterIni();
+    if (!_iniEntryPresentInText(current, section, mainValue)) return;
+    final updated = _removeManagedIniEntryText(current, section, mainValue);
+    final result = await connectionService.uploadText(text: updated, remotePath: '/media/fat/MiSTer.ini');
+    if (!result.success) throw Exception('Could not update MiSTer.ini: ${result.message}');
+    log('Removed [$section] main=$mainValue from MiSTer.ini.');
+  }
+
+  Future<void> uploadDvdPlayerLibdvdcss(String localPath, void Function(String line) onLogLine) async {
+    final database = DownloaderActions.dvdPlayer;
+    final states = await _cheapDownloaderInstallationStates([database]);
+    if (states[database.id]?.installed != true) {
+      throw Exception('DVD-Player is not installed.');
+    }
+    final name = localPath.replaceAll('\\', '/').split('/').last;
+    if (name != 'libdvdcss.so.2') {
+      onLogLine('Warning: selected file name is $name, expected libdvdcss.so.2');
+    }
+    onLogLine('Uploading library to /media/fat/DVD/lib/libdvdcss.so.2');
+    final result = await connectionService.uploadFile(
+      localPath: localPath,
+      remotePath: '/media/fat/DVD/lib/libdvdcss.so.2',
+      createDirectories: true,
+    );
+    if (!result.success) throw Exception(result.message);
+    onLogLine('Upload completed.');
   }
 
   Future<void> ensureUpdateAllBootstrap() {

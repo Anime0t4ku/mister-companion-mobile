@@ -271,6 +271,9 @@ class _ScriptTaskLogScreenState extends State<ScriptTaskLogScreen> {
             ? 'Completed'
             : 'Failed';
 
+    final isLandscape = MediaQuery.orientationOf(context) == Orientation.landscape;
+    final outerPadding = isLandscape ? 8.0 : 16.0;
+
     return Scaffold(
       appBar: AppBar(
         title: Text(widget.title),
@@ -278,8 +281,10 @@ class _ScriptTaskLogScreenState extends State<ScriptTaskLogScreen> {
       body: Column(
         children: [
           Card(
-            margin: const EdgeInsets.all(16.0),
+            margin: EdgeInsets.all(outerPadding),
             child: ListTile(
+              dense: isLandscape,
+              visualDensity: isLandscape ? VisualDensity.compact : null,
               leading: _isRunning
                   ? const SizedBox(
                       width: 24,
@@ -296,7 +301,7 @@ class _ScriptTaskLogScreenState extends State<ScriptTaskLogScreen> {
           Expanded(
             child: Container(
               width: double.infinity,
-              margin: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+              margin: EdgeInsets.fromLTRB(outerPadding, 0, outerPadding, outerPadding),
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
                 border: Border.all(color: Theme.of(context).dividerColor),
@@ -321,7 +326,7 @@ class _ScriptTaskLogScreenState extends State<ScriptTaskLogScreen> {
           SafeArea(
             top: false,
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+              padding: EdgeInsets.fromLTRB(outerPadding, 0, outerPadding, outerPadding),
               child: SizedBox(
                 width: double.infinity,
                 child: FilledButton(

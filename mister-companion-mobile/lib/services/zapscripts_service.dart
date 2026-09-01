@@ -131,6 +131,9 @@ class ZapScriptsService {
       final missingExpression = mediaColumns.contains('IsMissing')
           ? 'm.IsMissing AS IsMissing'
           : '0 AS IsMissing';
+      final missingFilter = mediaColumns.contains('IsMissing')
+          ? 'WHERE COALESCE(m.IsMissing, 0) = 0'
+          : '';
       final rows = await database.rawQuery('''
         SELECT m.DBID AS MediaDBID, hex(m.Path) AS FullPathHex,
                hex(m.ParentDir) AS ParentDirHex, $missingExpression,
@@ -139,6 +142,7 @@ class ZapScriptsService {
         FROM Media m
         LEFT JOIN MediaTitles mt ON mt.DBID = m.MediaTitleDBID
         LEFT JOIN Systems s ON s.DBID = m.SystemDBID
+        $missingFilter
         ORDER BY s.SystemID, mt.Name, m.Path
       ''');
       final cues = <String, List<String>>{};

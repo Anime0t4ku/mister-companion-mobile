@@ -384,6 +384,9 @@ class _StaticWallpaperPickerScreenState
 
   @override
   Widget build(BuildContext context) {
+    final isLandscape = MediaQuery.orientationOf(context) == Orientation.landscape;
+    final pagePadding = isLandscape ? 8.0 : 16.0;
+
     return Scaffold(
       appBar: AppBar(
         title: const Text('Set Static Wallpaper'),
@@ -392,15 +395,23 @@ class _StaticWallpaperPickerScreenState
         child: _isLoading
             ? const Center(child: CircularProgressIndicator())
             : Padding(
-                padding: const EdgeInsets.all(16),
+                padding: EdgeInsets.all(pagePadding),
                 child: Column(
                   children: [
-                    _buildTopSection(),
-                    const SizedBox(height: 12),
+                    if (isLandscape)
+                      Flexible(
+                        flex: 2,
+                        child: SingleChildScrollView(
+                          child: _buildTopSection(),
+                        ),
+                      )
+                    else
+                      _buildTopSection(),
+                    SizedBox(height: isLandscape ? 6 : 12),
                     Expanded(
                       child: _buildWallpaperList(),
                     ),
-                    const SizedBox(height: 12),
+                    SizedBox(height: isLandscape ? 6 : 12),
                     _buildButtons(),
                   ],
                 ),
