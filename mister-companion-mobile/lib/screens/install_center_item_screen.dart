@@ -11,6 +11,7 @@ import '../widgets/script_card.dart';
 import 'cifs_mount_config_screen.dart';
 import 'collection_launcher_manager_screen.dart';
 import 'mister_hifi_smb_screen.dart';
+import 'mister_hifi_radio_screen.dart';
 import 'dav_browser_config_screen.dart';
 import 'ftp_save_sync_config_screen.dart';
 import 'script_task_log_screen.dart';
@@ -700,6 +701,13 @@ Replace it with main=MiSTer_Physical-CD?''',
     if (mounted) await _refreshStatus();
   }
 
+  Future<void> _openMisterHiFiRadioManager() async {
+    if (!widget.connectionService.isConnected || _isBusy) return;
+    await Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => MisterHiFiRadioScreen(connectionService: widget.connectionService)),
+    );
+  }
+
   Widget _buildActions(BuildContext context, InstallCenterStatus? status) {
     final actions = _actionsForStatus(status);
     return Wrap(
@@ -774,14 +782,14 @@ Replace it with main=MiSTer_Physical-CD?''',
       final handler = item.handler;
       final actions = <ScriptAction>[
         ScriptAction(
-          label: handler == 'update_all' && installed
+          label: (extra['install_label'] ?? (handler == 'update_all' && installed
               ? 'Run'
               : updateAvailable
                   ? 'Update'
                   : installed
                       ? 'Installed'
-                      : 'Install',
-          onPressed: disabled || (installed && handler != 'update_all' && !updateAvailable)
+                      : 'Install')).toString(),
+          onPressed: disabled || (handler != 'update_all' && status?.installEnabled != true)
               ? null
               : handler == 'update_all' && installed
                   ? () => _runScriptAction(
@@ -802,53 +810,57 @@ Replace it with main=MiSTer_Physical-CD?''',
       ];
       if (handler == 'update_all') {
         actions.add(ScriptAction(label: 'Configure', onPressed: disabled || !installed ? null : () => _configureScript()));
-        actions.add(ScriptAction(label: 'Uninstall', onPressed: disabled || !installed ? null : () => _uninstall()));
+        actions.add(ScriptAction(label: 'Uninstall', onPressed: disabled || status?.uninstallEnabled != true ? null : () => _uninstall()));
       } else if (handler == 'zaparoo') {
         actions.add(ScriptAction(label: extra['service_enabled'] == true ? 'Service Enabled' : 'Enable Service', onPressed: disabled || !installed || extra['service_enabled'] == true ? null : () => _runScriptAction('enable_service', title: 'Enable Zaparoo Service', runningLabel: 'Enabling Zaparoo startup service...', completedLabel: 'Zaparoo service enabled.')));
         actions.add(ScriptAction(label: 'Open Web Interface', onPressed: disabled || !installed ? null : _openZaparooWebInterface));
-        actions.add(ScriptAction(label: 'Uninstall', onPressed: disabled || !installed ? null : () => _uninstall()));
+        actions.add(ScriptAction(label: 'Uninstall', onPressed: disabled || status?.uninstallEnabled != true ? null : () => _uninstall()));
       } else if (handler == 'cifs_mount') {
         final configured = extra['configured'] == true;
         actions.add(ScriptAction(label: configured ? 'Reconfigure' : 'Configure', onPressed: disabled || !installed ? null : () => _configureScript()));
         actions.add(ScriptAction(label: 'Mount', onPressed: disabled || !installed || !configured ? null : () => _runScriptAction('mount', title: 'Mount CIFS Share', runningLabel: 'Mounting CIFS share...', completedLabel: 'CIFS share mount command completed.')));
         actions.add(ScriptAction(label: 'Unmount', onPressed: disabled || !installed || !configured ? null : () => _runScriptAction('unmount', title: 'Unmount CIFS Share', runningLabel: 'Unmounting CIFS share...', completedLabel: 'CIFS share unmount command completed.')));
         actions.add(ScriptAction(label: 'Remove Config', onPressed: disabled || !installed || !configured ? null : () => _runScriptAction('remove_config', title: 'Remove cifs_mount Config', runningLabel: 'Removing cifs_mount configuration...', completedLabel: 'cifs_mount configuration removed.')));
-        actions.add(ScriptAction(label: 'Uninstall', onPressed: disabled || !installed ? null : () => _uninstall()));
+        actions.add(ScriptAction(label: 'Uninstall', onPressed: disabled || status?.uninstallEnabled != true ? null : () => _uninstall()));
       } else if (handler == 'dav_browser') {
         final configured = extra['configured'] == true;
         actions.add(ScriptAction(label: configured ? 'Reconfigure' : 'Configure', onPressed: disabled || !installed ? null : () => _configureScript()));
         actions.add(ScriptAction(label: 'Remove Config', onPressed: disabled || !installed || !configured ? null : () => _runScriptAction('remove_config', title: 'Remove dav_browser Config', runningLabel: 'Removing dav_browser configuration...', completedLabel: 'dav_browser configuration removed.')));
-        actions.add(ScriptAction(label: 'Uninstall', onPressed: disabled || !installed ? null : () => _uninstall()));
+        actions.add(ScriptAction(label: 'Uninstall', onPressed: disabled || status?.uninstallEnabled != true ? null : () => _uninstall()));
       } else if (handler == 'ftp_save_sync') {
         final configured = extra['configured'] == true;
         final serviceEnabled = extra['service_enabled'] == true;
         actions.add(ScriptAction(label: configured ? 'Reconfigure' : 'Configure', onPressed: disabled || !installed ? null : () => _configureScript()));
         actions.add(ScriptAction(label: serviceEnabled ? 'Disable Start on Boot' : 'Enable Start on Boot', onPressed: disabled || !installed || !configured ? null : () => _runScriptAction(serviceEnabled ? 'disable_service' : 'enable_service', title: serviceEnabled ? 'Disable ftp_save_sync Service' : 'Enable ftp_save_sync Service', runningLabel: serviceEnabled ? 'Disabling ftp_save_sync service...' : 'Enabling ftp_save_sync service...', completedLabel: serviceEnabled ? 'ftp_save_sync service disabled.' : 'ftp_save_sync service enabled.')));
         actions.add(ScriptAction(label: 'Remove Config', onPressed: disabled || !installed || !configured ? null : () => _runScriptAction('remove_config', title: 'Remove ftp_save_sync Config', runningLabel: 'Removing ftp_save_sync configuration...', completedLabel: 'ftp_save_sync configuration removed.')));
-        actions.add(ScriptAction(label: 'Uninstall', onPressed: disabled || !installed ? null : () => _uninstall()));
+        actions.add(ScriptAction(label: 'Uninstall', onPressed: disabled || status?.uninstallEnabled != true ? null : () => _uninstall()));
       } else if (handler == 'syncthing') {
         final serviceEnabled = extra['service_enabled'] == true;
         final running = extra['running'] == true;
         actions.add(ScriptAction(label: serviceEnabled ? 'Disable Start on Boot' : 'Enable Start on Boot', onPressed: disabled || !installed ? null : () => _runScriptAction(serviceEnabled ? 'disable_service' : 'enable_service', title: serviceEnabled ? 'Disable Syncthing Start on Boot' : 'Enable Syncthing Start on Boot', runningLabel: serviceEnabled ? 'Disabling Syncthing start on boot...' : 'Enabling Syncthing start on boot...', completedLabel: serviceEnabled ? 'Syncthing start on boot disabled.' : 'Syncthing start on boot enabled.')));
         actions.add(ScriptAction(label: 'Open Web Config', onPressed: disabled || !installed || !running ? null : _openSyncthingWebConfig));
-        actions.add(ScriptAction(label: 'Uninstall', onPressed: disabled || !installed ? null : () => _uninstall()));
+        actions.add(ScriptAction(label: 'Uninstall', onPressed: disabled || status?.uninstallEnabled != true ? null : () => _uninstall()));
       } else if (handler == 'ra_viewer') {
         actions.add(ScriptAction(label: 'Edit Config', onPressed: disabled || !installed ? null : () => _configureScript()));
-        actions.add(ScriptAction(label: 'Uninstall', onPressed: disabled || !installed ? null : () => _uninstall()));
+        actions.add(ScriptAction(label: 'Uninstall', onPressed: disabled || status?.uninstallEnabled != true ? null : () => _uninstall()));
       } else if (handler == 'collection_launcher') {
         actions.add(ScriptAction(
           label: 'Add / Manage Collections',
           onPressed: disabled || !installed ? null : _openCollectionLauncherManager,
         ));
-        actions.add(ScriptAction(label: 'Uninstall', onPressed: disabled || !installed ? null : () => _uninstall()));
+        actions.add(ScriptAction(label: 'Uninstall', onPressed: disabled || status?.uninstallEnabled != true ? null : () => _uninstall()));
       } else if (handler == 'mister_hifi') {
         actions.add(ScriptAction(
           label: extra['smb_config_exists'] == true ? 'Manage SMB Shares' : 'Add SMB Share',
           onPressed: disabled || !installed ? null : _openMisterHiFiSmbManager,
         ));
-        actions.add(ScriptAction(label: 'Uninstall', onPressed: disabled || !installed ? null : () => _uninstall()));
+        actions.add(ScriptAction(
+          label: 'Manage Radio Stations',
+          onPressed: disabled || !installed ? null : _openMisterHiFiRadioManager,
+        ));
+        actions.add(ScriptAction(label: 'Uninstall', onPressed: disabled || status?.uninstallEnabled != true ? null : () => _uninstall()));
       } else {
-        actions.add(ScriptAction(label: 'Uninstall', onPressed: disabled || !installed ? null : () => _uninstall()));
+        actions.add(ScriptAction(label: 'Uninstall', onPressed: disabled || status?.uninstallEnabled != true ? null : () => _uninstall()));
       }
       actions.addAll(links);
       return actions;

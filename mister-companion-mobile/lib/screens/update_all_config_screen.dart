@@ -3,10 +3,12 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../features/scripts/actions/retroaccount_actions.dart';
 import '../services/connection_service.dart';
+import 'update_all_extra_sources_screen.dart';
 
 class UpdateAllConfigScreen extends StatefulWidget {
   const UpdateAllConfigScreen({super.key});
@@ -28,6 +30,8 @@ class _UpdateAllConfigScreenState extends State<UpdateAllConfigScreen> {
   static const String _biosDownloaderPath = '/media/fat/downloader_bios_db.ini';
   static const String _manualsDbDownloaderPath =
       '/media/fat/downloader_ajgowans_manualsdb.ini';
+  static const String _customSourcesDownloaderPath =
+      '/media/fat/downloader_custom_sources.ini';
   static const String _updateAllJsonPath =
       '/media/fat/Scripts/.config/update_all/update_all.json';
   static const String _arcadeOrganizerIniPath =
@@ -106,6 +110,9 @@ db_url = https://raw.githubusercontent.com/theypsilon/Update_All_MiSTer/db/updat
 
   bool _manualsDbEnabled = false;
   List<String> _manualsDbSelected = [];
+  List<UpdateAllExtraSource> _extraSources = [];
+  String _extraSourcesUnmanagedText = '';
+  static const String _extraSourcesPreference = 'update_all_extra_sources';
 
   bool _retroAccountLoggedIn = false;
   String _retroAccountDeviceId = '';
@@ -271,6 +278,94 @@ db_url = https://raw.githubusercontent.com/theypsilon/Update_All_MiSTer/db/updat
       multiLine: true,
     );
     return pattern.hasMatch(text);
+  }
+
+  (List<UpdateAllExtraSource>, String) _parseCustomSourcesIni(String text) {
+    final sources = <UpdateAllExtraSource>[];
+    final unmanaged = <String>[];
+    var current = <String>[];
+
+    void finish() {
+      if (current.isEmpty) return;
+      final header = current.first.trim();
+      final validHeader = header.startsWith('[') && header.endsWith(']');
+      var databaseUrl = '';
+      var description = '';
+      if (validHeader) {
+        for (final line in current.skip(1)) {
+          final entry = _lineKeyValue(line);
+          if (entry == null) continue;
+          if (databaseUrl.isEmpty && entry.key == 'db_url') {
+            databaseUrl = entry.value;
+          } else if (description.isEmpty && entry.key == 'description') {
+            description = entry.value;
+          }
+        }
+      }
+      if (validHeader && databaseUrl.isNotEmpty) {
+        final databaseId = header;
+        sources.add(UpdateAllExtraSource(
+          displayName: description.isEmpty
+              ? databaseId.substring(1, databaseId.length - 1)
+              : description,
+          databaseId: databaseId,
+          databaseUrl: databaseUrl,
+          iniBlock: current.join('\n').trimRight(),
+          enabled: true,
+        ));
+      } else {
+        unmanaged.addAll(current);
+      }
+      current = <String>[];
+    }
+
+    for (final line in const LineSplitter().convert(text)) {
+      final trimmed = line.trim();
+      if (trimmed.startsWith('[') && trimmed.endsWith(']')) {
+        finish();
+      }
+      current.add(line);
+    }
+    finish();
+    return (sources, unmanaged.join('\n').trim());
+  }
+
+  String _customSourceBlock(UpdateAllExtraSource source) {
+    final lines = source.iniBlock.trim().isEmpty
+        ? <String>[]
+        : const LineSplitter().convert(source.iniBlock).toList();
+    if (lines.isEmpty) {
+      return '${source.databaseId}\n'
+          'db_url = ${source.databaseUrl}\n'
+          'description = ${source.displayName}';
+    }
+
+    lines[0] = source.databaseId;
+    var urlReplaced = false;
+    var descriptionReplaced = false;
+    for (var index = 1; index < lines.length; index++) {
+      final entry = _lineKeyValue(lines[index]);
+      if (entry == null) continue;
+      final indent = lines[index].substring(
+        0,
+        lines[index].length - lines[index].trimLeft().length,
+      );
+      if (!urlReplaced && entry.key == 'db_url') {
+        lines[index] = '${indent}db_url = ${source.databaseUrl}';
+        urlReplaced = true;
+      } else if (!descriptionReplaced && entry.key == 'description') {
+        lines[index] = '${indent}description = ${source.displayName}';
+        descriptionReplaced = true;
+      }
+    }
+    if (!urlReplaced) lines.insert(1, 'db_url = ${source.databaseUrl}');
+    if (!descriptionReplaced) {
+      final urlIndex = lines.indexWhere(
+        (line) => _lineKeyValue(line)?.key == 'db_url',
+      );
+      lines.insert(urlIndex < 0 ? 1 : urlIndex + 1, 'description = ${source.displayName}');
+    }
+    return lines.join('\n').trimRight();
   }
 
 
@@ -702,6 +797,7 @@ db_url = https://raw.githubusercontent.com/theypsilon/Update_All_MiSTer/db/updat
       final arcadeText = await _readRemoteFile(_arcadeDownloaderPath);
       final biosText = await _readRemoteFile(_biosDownloaderPath);
       final manualsDbText = await _readRemoteFile(_manualsDbDownloaderPath);
+      final customSourcesText = await _readRemoteFile(_customSourcesDownloaderPath);
       final arcadeOrganizerText = await _readRemoteFile(_arcadeOrganizerIniPath);
       final misterIniText = await _readRemoteFile(_misterIniPath);
       final jsonText = await _readRemoteFile(_updateAllJsonPath);
@@ -720,10 +816,47 @@ db_url = https://raw.githubusercontent.com/theypsilon/Update_All_MiSTer/db/updat
       }
 
       final retroStatus = await _retroAccountActions.getStatus();
+      final preferences = await SharedPreferences.getInstance();
+      final storedExtraSources = preferences.getString(_extraSourcesPreference);
+      final extraSources = <UpdateAllExtraSource>[];
+      final extraSourcesById = <String, UpdateAllExtraSource>{};
+      if (storedExtraSources != null) {
+        try {
+          final decoded = json.decode(storedExtraSources);
+          if (decoded is List) {
+            for (final value in decoded.whereType<Map>()) {
+              final source = UpdateAllExtraSource.fromJson(Map<String, dynamic>.from(value));
+              if (source.databaseId.isEmpty || source.databaseUrl.isEmpty) continue;
+              final disabled = source.copyWith(enabled: false);
+              extraSources.add(disabled);
+              extraSourcesById[source.databaseId.toLowerCase()] = disabled;
+            }
+          }
+        } catch (_) {}
+      }
+      final parsedCustomSources = _parseCustomSourcesIni(customSourcesText);
+      for (final active in parsedCustomSources.$1) {
+        final key = active.databaseId.toLowerCase();
+        final stored = extraSourcesById[key];
+        if (stored == null) {
+          extraSources.add(active);
+          extraSourcesById[key] = active;
+        } else {
+          final merged = stored.copyWith(
+            iniBlock: active.iniBlock,
+            enabled: true,
+          );
+          final index = extraSources.indexOf(stored);
+          extraSources[index] = merged;
+          extraSourcesById[key] = merged;
+        }
+      }
 
       if (!mounted) return;
 
       setState(() {
+        _extraSources = extraSources;
+        _extraSourcesUnmanagedText = parsedCustomSources.$2;
         _mainCoresEnabled =
             _sectionEnabledInText(mergedIni, 'distribution_mister');
         _mainSource = 'MiSTer-devel (Recommended)';
@@ -1432,6 +1565,27 @@ db_url = https://raw.githubusercontent.com/theypsilon/Update_All_MiSTer/db/updat
           : '';
 
       await _writeRemoteFile(_mainDownloaderPath, normalizedMain);
+      final preferences = await SharedPreferences.getInstance();
+      await preferences.setString(
+        _extraSourcesPreference,
+        json.encode(_extraSources.map((source) => source.toJson()).toList()),
+      );
+      final customSourceParts = <String>[
+        if (_extraSourcesUnmanagedText.trim().isNotEmpty)
+          _extraSourcesUnmanagedText.trim(),
+        ..._extraSources
+            .where((source) => source.enabled)
+            .map(_customSourceBlock),
+      ];
+      final customSourcesIni = customSourceParts.join('\n\n').trim();
+      if (customSourcesIni.isEmpty) {
+        await _removeRemoteFile(_customSourcesDownloaderPath);
+      } else {
+        await _writeRemoteFile(
+          _customSourcesDownloaderPath,
+          '$customSourcesIni\n',
+        );
+      }
       await _writeRemoteFile(_arcadeDownloaderPath, normalizedArcade);
       await _writeRemoteFile(_biosDownloaderPath, normalizedBios);
       if (normalizedManualsDb.isNotEmpty) {
@@ -1471,6 +1625,15 @@ db_url = https://raw.githubusercontent.com/theypsilon/Update_All_MiSTer/db/updat
         });
       }
     }
+  }
+
+  Future<void> _configureExtraSources() async {
+    final result = await Navigator.of(context).push<List<UpdateAllExtraSource>>(
+      MaterialPageRoute(
+        builder: (_) => UpdateAllExtraSourcesScreen(sources: _extraSources),
+      ),
+    );
+    if (result != null && mounted) setState(() => _extraSources = result);
   }
 
   Widget _buildSectionCard({
@@ -2175,6 +2338,25 @@ db_url = https://raw.githubusercontent.com/theypsilon/Update_All_MiSTer/db/updat
                                 icon: const Icon(Icons.tune),
                                 label: const Text('Configure Manuals'),
                               ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 12),
+
+                        _buildSectionCard(
+                          icon: Icons.storage_outlined,
+                          title: 'Extra Sources',
+                          subtitle:
+                              'Manage custom Downloader databases. The source list is shared, while selections are saved per MiSTer.',
+                          children: [
+                            ListTile(
+                              contentPadding: EdgeInsets.zero,
+                              title: const Text('Manage Extra Sources'),
+                              subtitle: Text(_extraSources.isEmpty
+                                  ? 'No custom sources added'
+                                  : '${_extraSources.where((source) => source.enabled).length} of ${_extraSources.length} enabled'),
+                              trailing: const Icon(Icons.chevron_right),
+                              onTap: _isBusy ? null : _configureExtraSources,
                             ),
                           ],
                         ),

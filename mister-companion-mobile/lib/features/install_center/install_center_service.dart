@@ -507,25 +507,12 @@ class InstallCenterService {
           }
 
           if (checkLatest) {
-            for (final database in uniqueCandidates) {
-              final installState = _batchDownloaderInstallStates?[database.id];
-              final configState = _batchDownloaderConfigurations?[database.id];
-              if (installState?.installed == true &&
-                  configState?.configured != true &&
-                  configState?.duplicate != true) {
-                try {
-                  await _downloaderActions.ensureConfigured(database);
-                } catch (_) {}
-              }
-            }
-            try {
-              _batchDownloaderConfigurations =
-                  await _downloaderActions.configurationStates(uniqueCandidates);
-            } catch (_) {}
-
             final configured = uniqueCandidates.where((database) {
               final state = _batchDownloaderConfigurations?[database.id];
-              return state?.configured == true && state?.duplicate != true;
+              final installState = _batchDownloaderInstallStates?[database.id];
+              return state?.configured == true &&
+                  state?.duplicate != true &&
+                  installState?.installed == true;
             }).toList();
             if (configured.isNotEmpty) {
               _batchDownloaderUpdates =
@@ -920,16 +907,7 @@ class InstallCenterService {
       } catch (_) {}
     }
 
-    var effectiveConfigured = configured;
-    if (checkLatest &&
-        downloaderState?.installed == true &&
-        !effectiveConfigured &&
-        configuration?.duplicate != true) {
-      try {
-        await _downloaderActions.ensureConfigured(database);
-        effectiveConfigured = true;
-      } catch (_) {}
-    }
+    final effectiveConfigured = configured;
 
     final InstallCenterStatus base;
     if (handler == 'physical_disc_cores') {
@@ -956,6 +934,7 @@ class InstallCenterService {
     final installed = downloaderState?.recognized == true
         ? downloaderState!.installed
         : base.installed;
+    final manualInstall = installed && !effectiveConfigured;
     final legacyPhysicalIni = handler == 'physical_disc_cores' &&
         installed &&
         effectiveConfigured &&
@@ -967,7 +946,8 @@ class InstallCenterService {
                 ? false
                 : await _downloaderActions.checkForUpdate(database, null)));
     final update = downloaderUpdate || legacyPhysicalIni;
-    final missingPhysicalIni = handler == 'physical_disc_cores' &&
+    final missingPhysicalIni = !manualInstall &&
+        handler == 'physical_disc_cores' &&
         installed &&
         effectiveConfigured &&
         !(base.extra['physical_ini_present'] == true) &&
@@ -976,7 +956,10 @@ class InstallCenterService {
     final managedIniPresent = installed && managedIni != null
         ? await _managedIniEntryPresent(managedIni.$1, managedIni.$2)
         : true;
-    final missingManagedIni = installed && managedIni != null && !managedIniPresent;
+    final missingManagedIni = !manualInstall &&
+        installed &&
+        managedIni != null &&
+        !managedIniPresent;
     final preservePartial = downloaderState?.recognized != true &&
         base.kind == InstallCenterStatusKind.partial;
     final visibleUpdate = missingManagedIni ? false : update;
@@ -987,7 +970,9 @@ class InstallCenterService {
             : installed
                 ? InstallCenterStatusKind.installed
                 : InstallCenterStatusKind.notInstalled;
-    final installLabel = (missingPhysicalIni || missingManagedIni)
+    final installLabel = manualInstall
+        ? 'Migrate / Update'
+        : (missingPhysicalIni || missingManagedIni)
         ? 'Add INI Entry'
         : visibleUpdate
             ? 'Update'
@@ -1023,9 +1008,11 @@ class InstallCenterService {
       kind: kind,
       installed: installed,
       updateAvailable: visibleUpdate,
-      installEnabled: !installed || update || missingPhysicalIni || missingManagedIni || preservePartial,
-      uninstallEnabled: installed || effectiveConfigured,
-      statusText: (missingPhysicalIni || missingManagedIni)
+      installEnabled: manualInstall || !installed || update || missingPhysicalIni || missingManagedIni || preservePartial,
+      uninstallEnabled: !manualInstall && installed,
+      statusText: manualInstall
+          ? 'Manual install found'
+          : (missingPhysicalIni || missingManagedIni)
           ? 'MiSTer.ini entry missing'
           : visibleUpdate
               ? 'Update available'
@@ -1038,6 +1025,7 @@ class InstallCenterService {
       extra: {
         ...extraValues,
         'configured': effectiveConfigured,
+        'manual_install': manualInstall,
         'install_label': installLabel,
       },
     );

@@ -751,9 +751,7 @@ class _RemoteGameBrowserScreenState extends State<_RemoteGameBrowserScreen> {
   String? _path;
   List<_RemoteEntry> _entries = const [];
 
-  List<String> get _roots => widget.arcade
-      ? const ['/media/fat/_Arcade', '/media/usb0/_Arcade']
-      : const ['/media/fat/games', '/media/fat/cifs/games', '/media/usb0/games'];
+  List<String> _roots = const [];
 
   @override
   void initState() {
@@ -771,13 +769,39 @@ class _RemoteGameBrowserScreenState extends State<_RemoteGameBrowserScreen> {
   String _quote(String value) => "'${value.replaceAll("'", "'\"'\"'")}'";
 
   Future<void> _loadRoots() async {
+    final roots = widget.arcade
+        ? <String>['/media/fat/_Arcade']
+        : <String>['/media/fat/games', '/media/fat/cifs/games'];
+    final mountResult = await widget.connectionService.runCommand(
+      "awk '{print \$2}' /proc/mounts 2>/dev/null",
+    );
+    final usbMounts = <(int, String)>[];
+    for (final rawPath in mountResult.message.split(RegExp(r'[\r\n]+'))) {
+      final path = rawPath.trim().replaceAll(r'\040', ' ');
+      final match = RegExp(r'^/media/usb(\d+)$').firstMatch(path);
+      if (match != null) usbMounts.add((int.parse(match.group(1)!), path));
+    }
+    usbMounts.sort((a, b) => a.$1.compareTo(b.$1));
+    for (final mount in usbMounts) {
+      final path = '${mount.$2}/${widget.arcade ? '_Arcade' : 'games'}';
+      if (!roots.contains(path)) roots.add(path);
+    }
+
     final available = <_RemoteEntry>[];
-    for (final root in _roots) {
+    for (final root in roots) {
       final result = await widget.connectionService.runCommand('[ -d ${_quote(root)} ] && echo yes || echo no');
-      if (result.message.trim() == 'yes') available.add(_RemoteEntry(root.split('/').last, root, true));
+      if (result.message.trim() != 'yes') continue;
+      final usb = RegExp(r'^/media/usb(\d+)/').firstMatch(root);
+      final label = usb != null
+          ? 'USB Drive ${usb.group(1)}'
+          : root.startsWith('/media/fat/cifs/')
+              ? 'CIFS'
+              : 'SD Card';
+      available.add(_RemoteEntry(label, root, true));
     }
     if (!mounted) return;
     setState(() {
+      _roots = available.map((entry) => entry.path).toList();
       _path = null;
       _entries = available;
       _loading = false;
@@ -965,6 +989,9 @@ const Map<String, Map<String, _RolePreset>> _systemPresets = {
   },
   'Arcade': {
     'mra': _RolePreset('MRA', ['.mra']),
+  },
+  'MiSTerDVD': {
+    'video': _RolePreset('Video', ['.iso', '.bin', '.img', '.dat', '.vob', '.mpg', '.m2v']),
   },
   'Arcadia': {
     'cart': _RolePreset('Cartridge', ['.bin']),
