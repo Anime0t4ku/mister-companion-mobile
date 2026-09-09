@@ -514,6 +514,10 @@ class InstallCenterService {
                   state?.duplicate != true &&
                   installState?.installed == true;
             }).toList();
+
+            for (final database in configured) {
+              await _downloaderActions.adoptIfMissing(database);
+            }
             if (configured.isNotEmpty) {
               _batchDownloaderUpdates =
                   await _downloaderActions.checkForUpdates(configured);
@@ -1185,6 +1189,173 @@ class InstallCenterService {
     _ => null,
   };
 
+  DownloaderDatabase? _updateDatabaseForHandler(String handler) =>
+      handler == 'zaparoo' || handler == 'zaparoo_frontend'
+          ? DownloaderActions.zaparoo
+          : handler == 'mister_monitor'
+              ? null
+              : _downloaderDatabaseForHandler(handler);
+
+  bool usesDownloader(InstallCenterItem item) =>
+      _updateDatabaseForHandler(item.handler) != null;
+
+  Future<StreamedCommandResult> updateItems(
+    List<InstallCenterItem> items,
+    void Function(String line) onLogLine,
+  ) async {
+    final regularItems = <InstallCenterItem>[];
+    final downloaderItems = <(InstallCenterItem, DownloaderDatabase)>[];
+    for (final item in items) {
+      final database = _updateDatabaseForHandler(item.handler);
+      if (database == null) {
+        regularItems.add(item);
+      } else {
+        downloaderItems.add((item, database));
+      }
+    }
+
+    // Desktop updates regular entries first, one at a time.
+    for (final item in regularItems) {
+      onLogLine('Updating ${item.name}...');
+      final result = await installOrUpdate(item, onLogLine);
+      if (!result.success) return result;
+      onLogLine('');
+    }
+
+    if (downloaderItems.isEmpty) return _successResult();
+
+    final snapshots = <DownloaderConfigurationSnapshot>[];
+    try {
+      // Desktop prepares every selected entry in display order before the one
+      // combined Downloader invocation.
+      for (final entry in downloaderItems) {
+        final item = entry.$1;
+        final database = entry.$2;
+        onLogLine('Preparing ${item.name}...');
+        snapshots.add(await _downloaderActions.prepare(database));
+        await _prepareDownloaderEntryFiles(item.handler, onLogLine);
+      }
+
+      onLogLine(
+        'Updating ${downloaderItems.map((entry) => entry.$2.id).toSet().length} Downloader database(s) together...',
+      );
+      final result = await _downloaderActions.runOnlyManyPrepared(
+        downloaderItems.map((entry) => entry.$2).toList(),
+        onLogLine,
+      );
+      if (!result.success) {
+        for (final snapshot in snapshots.reversed) {
+          await _downloaderActions.restore(snapshot);
+        }
+        return result;
+      }
+
+      final rebootAnnounced =
+          '${result.output}\n${result.error}'.toLowerCase().contains('rebooting in');
+      if (rebootAnnounced) {
+        onLogLine(
+          'Downloader scheduled a reboot; postponing redundant post-update checks.',
+        );
+        return result;
+      }
+
+      // Apply entry-specific completion in the same order without invoking
+      // Downloader again.
+      for (final entry in downloaderItems) {
+        await _finishDownloaderEntryFiles(entry.$1.handler, onLogLine);
+      }
+      return result;
+    } catch (error) {
+      for (final snapshot in snapshots.reversed) {
+        try {
+          await _downloaderActions.restore(snapshot);
+        } catch (_) {}
+      }
+      return StreamedCommandResult(
+        success: false,
+        output: '',
+        error: error.toString().replaceFirst('Exception: ', ''),
+      );
+    }
+  }
+
+  Future<void> _prepareDownloaderEntryFiles(
+    String handler,
+    void Function(String line) log,
+  ) async {
+    switch (handler) {
+      case '3s_arm':
+      case '3sx_mister':
+        await _extrasActions.ensure3sArmIniForDownloader(log);
+        break;
+      case 'sonic_mania_mister':
+        await _desktopExtrasActions.ensureSonicManiaIniForDownloader(log);
+        break;
+      case 'mister_quake':
+        await _misterQuakeActions.ensureIniForDownloader();
+        break;
+      case 'mister_duke3d':
+        await _misterDuke3dActions.ensureIniForDownloader();
+        break;
+      case 'physical_disc_cores':
+        await _ensurePhysicalDiscIni(log);
+        break;
+      case 'retroachievement_cores':
+        await _ensureRaMisterIni(log);
+        break;
+    }
+  }
+
+  Future<void> _finishDownloaderEntryFiles(
+    String handler,
+    void Function(String line) log,
+  ) async {
+    final managedIni = _managedIniForHandler(handler);
+    if (managedIni != null) {
+      await _ensureManagedIniEntry(managedIni.$1, managedIni.$2, log);
+    }
+    switch (handler) {
+      case '3s_arm':
+      case '3sx_mister':
+        await _extrasActions.finish3sArmDownloaderInstall();
+        break;
+      case 'sonic_mania_mister':
+        await _desktopExtrasActions.finishSonicManiaDownloaderInstall();
+        break;
+      case 'mister_quake':
+        await _misterQuakeActions.finishDownloaderInstall();
+        break;
+      case 'mister_duke3d':
+        await _misterDuke3dActions.finishDownloaderInstall();
+        break;
+      case 'dreamster':
+        await _dreamsterActions.finishDownloaderInstall();
+        break;
+      case 'paprium_megadrive':
+        await connectionService.runCommand(
+          'mkdir -p /media/fat/games/PapriumMD',
+        );
+        break;
+      case 'megavgmdrive':
+        await connectionService.runCommand(
+          'mkdir -p /media/fat/games/MegaVGMDrive; '
+          'rm -f /media/fat/Scripts/.config/MegaVGMDrive/release.json',
+        );
+        break;
+      case 'physical_disc_cores':
+        await connectionService.runCommand(
+          'chmod +x /media/fat/MiSTer_Physical-CD 2>/dev/null || true',
+        );
+        break;
+      case 'retroachievement_cores':
+        await _desktopExtrasActions.ensureRaCoresConfig(log);
+        break;
+      case 'zaparoo_frontend':
+        await _desktopExtrasActions.enableZaparooFrontend(log);
+        break;
+    }
+  }
+
   Future<InstallCenterStatus> _checkPhysicalDiscSupplementalStatus() async {
     final ini = await connectionService.runCommand(
       r'''awk 'BEGIN{old=0;new=0;m=0;legacy=0;current_ok=0;menu=0;current=""} /^[ \t]*\[[^]]+\][ \t]*([;#].*)?$/{line=$0; sub(/^[ \t]*\[/,"",line); sub(/\].*$/,"",line); section=tolower(line); old=(section=="cd-*"); new=(section=="a0cd-*"); m=(section=="menu"); next} old && /^[ \t]*main[ \t]*=[ \t]*MiSTer_Physical-CD([ \t]*[;#].*)?[ \t]*$/{legacy=1} new && /^[ \t]*main[ \t]*=[ \t]*MiSTer_Physical-CD([ \t]*[;#].*)?[ \t]*$/{current_ok=1} m && /^[ \t]*main[ \t]*=/{line=$0; sub(/^[ \t]*/,"",line); if(current=="") current=line; value=line; sub(/^[^=]*=[ \t]*/,"",value); sub(/[ \t]*[;#].*$/,"",value); sub(/[ \t]*$/,"",value); if(value=="MiSTer_Physical-CD") menu=1} END{printf "%s\t%s\t%s\t%s\n", current_ok?"yes":"no", legacy?"yes":"no", menu?"yes":"no", current}' /media/fat/MiSTer.ini 2>/dev/null''',
@@ -1437,48 +1608,78 @@ class InstallCenterService {
       return _installRomItem(item, onLogLine, installPath: romInstallPath);
     }
 
+    if (item.handler == 'zaparoo_frontend') {
+      DownloaderConfigurationSnapshot? snapshot;
+      try {
+        snapshot = await _downloaderActions.prepare(DownloaderActions.zaparoo);
+        final result = await _downloaderActions.runOnlyPrepared(
+          DownloaderActions.zaparoo,
+          onLogLine,
+        );
+        if (!result.success) {
+          await _downloaderActions.restore(snapshot);
+          return result;
+        }
+        await _desktopExtrasActions.enableZaparooFrontend(onLogLine);
+        return result;
+      } catch (_) {
+        if (snapshot != null) await _downloaderActions.restore(snapshot);
+        rethrow;
+      }
+    }
+
     final downloaderDatabase = _downloaderDatabaseForHandler(item.handler);
     if (downloaderDatabase != null) {
       final configured = await _downloaderActions.isConfigured(downloaderDatabase);
-      if (item.handler == 'physical_disc_cores') {
-        final physical = await _checkPhysicalDiscBaseStatus();
-        final legacyIni = physical.extra['physical_ini_legacy_present'] == true;
-        final currentIni = physical.extra['physical_ini_present'] == true;
-        if (configured && physical.installed && !currentIni && !legacyIni) {
-          await _ensurePhysicalDiscIni(onLogLine);
-          return _successResult();
-        }
-        if (!configured) {
-          await _prepareDownloaderMigration(item.handler, onLogLine);
-        }
-        await _ensurePhysicalDiscIni(onLogLine);
-      } else {
-        final managedIni = _managedIniForHandler(item.handler);
-        if (configured && managedIni != null) {
-          final states = await _cheapDownloaderInstallationStates([downloaderDatabase]);
-          if (states[downloaderDatabase.id]?.installed == true &&
-              !await _managedIniEntryPresent(managedIni.$1, managedIni.$2)) {
-            await _ensureManagedIniEntry(managedIni.$1, managedIni.$2, onLogLine);
+      DownloaderConfigurationSnapshot? snapshot;
+      try {
+        if (item.handler == 'physical_disc_cores') {
+          final physical = await _checkPhysicalDiscBaseStatus();
+          final legacyIni = physical.extra['physical_ini_legacy_present'] == true;
+          final currentIni = physical.extra['physical_ini_present'] == true;
+          if (configured && physical.installed && !currentIni && !legacyIni) {
+            await _ensurePhysicalDiscIni(onLogLine);
             return _successResult();
           }
+        } else {
+          final managedIni = _managedIniForHandler(item.handler);
+          if (configured && managedIni != null) {
+            final states =
+                await _cheapDownloaderInstallationStates([downloaderDatabase]);
+            if (states[downloaderDatabase.id]?.installed == true &&
+                !await _managedIniEntryPresent(managedIni.$1, managedIni.$2)) {
+              await _ensureManagedIniEntry(
+                managedIni.$1,
+                managedIni.$2,
+                onLogLine,
+              );
+              return _successResult();
+            }
+          }
         }
+
+        // Match Desktop: canonicalize and snapshot the selected database
+        // before migration, INI injection, or Downloader execution.
+        snapshot = await _downloaderActions.prepare(downloaderDatabase);
         if (!configured) {
           await _prepareDownloaderMigration(item.handler, onLogLine);
         }
-      }
-      final result = await _downloaderActions.runOnly(downloaderDatabase, onLogLine);
-      if (result.success) {
-        final managedIni = _managedIniForHandler(item.handler);
-        if (managedIni != null) {
-          await _ensureManagedIniEntry(managedIni.$1, managedIni.$2, onLogLine);
+        await _prepareDownloaderEntryFiles(item.handler, onLogLine);
+
+        final result = await _downloaderActions.runOnlyPrepared(
+          downloaderDatabase,
+          onLogLine,
+        );
+        if (result.success) {
+          await _finishDownloaderEntryFiles(item.handler, onLogLine);
+        } else if (snapshot != null) {
+          await _downloaderActions.restore(snapshot);
         }
-        if (item.handler == 'dreamster') await connectionService.runCommand('mkdir -p /media/fat/games/Dreamcast');
-        if (item.handler == 'retroachievement_cores') {
-          await _desktopExtrasActions.ensureRaCoresConfig(onLogLine);
-          await _ensureRaMisterIni(onLogLine);
-        }
+        return result;
+      } catch (_) {
+        if (snapshot != null) await _downloaderActions.restore(snapshot);
+        rethrow;
       }
-      return result;
     }
 
     if (item.handler == '3s_arm') {
@@ -1626,7 +1827,7 @@ class InstallCenterService {
   ) {
     return switch (handler) {
       'update_all' => _updateAllActions.install(onLogLine),
-      'zaparoo' => _downloaderActions.runOnly(DownloaderActions.zaparoo, onLogLine),
+      'zaparoo' => _installZaparooDownloader(onLogLine),
       'migrate_sd' => _migrateSdActions.install(onLogLine),
       'cifs_mount' => _cifsMountActions.install(onLogLine),
       'auto_time' => _autoTimeActions.install(onLogLine),
@@ -1638,6 +1839,24 @@ class InstallCenterService {
       'ra_viewer' => _raViewerActions.install(onLogLine),
       _ => Future.value(_unsupportedResult()),
     };
+  }
+
+  Future<StreamedCommandResult> _installZaparooDownloader(
+    void Function(String line) log,
+  ) async {
+    DownloaderConfigurationSnapshot? snapshot;
+    try {
+      snapshot = await _downloaderActions.prepare(DownloaderActions.zaparoo);
+      final result = await _downloaderActions.runOnlyPrepared(
+        DownloaderActions.zaparoo,
+        log,
+      );
+      if (!result.success) await _downloaderActions.restore(snapshot);
+      return result;
+    } catch (_) {
+      if (snapshot != null) await _downloaderActions.restore(snapshot);
+      rethrow;
+    }
   }
 
   Future<StreamedCommandResult> _uninstallScript(

@@ -87,6 +87,16 @@ class MisterQuakeActions {
     if (!result.success) throw Exception('Could not update MiSTer.ini.');
   }
 
+  Future<void> ensureIniForDownloader() => _ensureIni();
+
+  Future<void> finishDownloaderInstall() async {
+    await connectionService.runCommand(
+      'chmod +x /media/fat/MiSTer_Quake '
+      '/media/fat/games/quake/bin/quake-mister 2>/dev/null || true; '
+      'rm -f $marker',
+    );
+  }
+
   Future<StreamedCommandResult> uninstall(void Function(String line) log) async {
     log('Removing MiSTer Quake while preserving games/quake/id1...');
     final command = "rm -f /media/fat/MiSTer_Quake '/media/fat/_Other/Quake.rbf' $marker; rm -rf /media/fat/games/quake/bin; "

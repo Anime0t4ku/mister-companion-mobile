@@ -72,6 +72,17 @@ class MisterDuke3dActions {
     if (!result.success) throw Exception('Could not update MiSTer.ini.');
   }
 
+  Future<void> ensureIniForDownloader() => _ensureIni();
+
+  Future<void> finishDownloaderInstall() async {
+    await connectionService.runCommand(
+      'mkdir -p /media/fat/games/DUKE3D; '
+      'chmod +x /media/fat/Mister_duke3d '
+      '/media/fat/games/DUKE3D/bin/duke3d-mister 2>/dev/null || true; '
+      'rm -f $marker',
+    );
+  }
+
   Future<StreamedCommandResult> uploadGrp(String path, void Function(String) log) async {
     if (path.split(RegExp(r'[/\\]')).last.toLowerCase() != 'duke3d.grp') return const StreamedCommandResult(success: false, output: '', error: 'Select a file named DUKE3D.GRP.');
     final result = await connectionService.uploadFile(localPath: path, remotePath: '/media/fat/games/DUKE3D/duke3d.grp', createDirectories: true);

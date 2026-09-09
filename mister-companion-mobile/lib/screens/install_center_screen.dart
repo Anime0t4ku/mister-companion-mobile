@@ -9,6 +9,7 @@ import '../services/connection_service.dart';
 import '../services/scripts_service.dart';
 import '../services/wallpapers_service.dart';
 import 'install_center_item_screen.dart';
+import 'install_center_updates_screen.dart';
 
 enum _InstallCenterSortMode {
   nameAz,
@@ -133,6 +134,7 @@ class _InstallCenterScreenState extends State<InstallCenterScreen> {
       _errorText = null;
     });
 
+    List<InstallCenterItem>? availableUpdates;
     try {
       final statuses = await _installCenterService.checkStatuses(
         catalog.items,
@@ -142,6 +144,11 @@ class _InstallCenterScreenState extends State<InstallCenterScreen> {
       setState(() {
         _statuses = statuses;
       });
+      if (checkLatest) {
+        availableUpdates = catalog.items
+            .where((item) => statuses[item.id]?.updateAvailable == true)
+            .toList();
+      }
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -156,6 +163,22 @@ class _InstallCenterScreenState extends State<InstallCenterScreen> {
         });
       }
     }
+    if (!mounted || !checkLatest || availableUpdates == null) return;
+    if (availableUpdates!.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('No updates available.')),
+      );
+      return;
+    }
+    await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        builder: (_) => InstallCenterUpdatesScreen(
+          service: _installCenterService,
+          updates: availableUpdates!,
+        ),
+      ),
+    );
+    if (mounted) await _refreshStatuses();
   }
 
   Future<void> _refreshSingleStatus(

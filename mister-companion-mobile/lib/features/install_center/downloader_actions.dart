@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import '../../services/connection_service.dart';
 
 class DownloaderDatabase {
@@ -26,6 +28,13 @@ class DownloaderConfigurationState {
     required this.configured,
     required this.duplicate,
   });
+}
+
+class DownloaderConfigurationSnapshot {
+  final String path;
+  final String contents;
+
+  const DownloaderConfigurationSnapshot(this.path, this.contents);
 }
 
 class DownloaderActions {
@@ -144,13 +153,145 @@ class DownloaderActions {
 
   Future<void> ensureConfigured(DownloaderDatabase database, {String? filter}) async {
     final locations = await _sectionLocations(database);
-    if (locations.isNotEmpty) return;
     final filterLine = filter == null ? '' : 'filter = $filter\n';
-    final section = '\n[${database.id}]\ndb_url = ${database.url}\n$filterLine';
-    final result = await connectionService.runCommand(
-      "touch $downloaderIni && cat <<'__MC_DB_EOF__' >> $downloaderIni\n$section\n__MC_DB_EOF__",
+    final section = '[${database.id}]\ndb_url = ${database.url}\n$filterLine';
+    final path = locations.isEmpty ? downloaderIni : locations.single;
+    final current = await _readConfigurationFile(
+      path,
+      allowMissing: locations.isEmpty,
     );
-    if (!result.success) throw Exception('Could not add ${database.id} to downloader.ini.');
+    await _writeConfigurationFile(
+      path,
+      _updateSection(current, database, section),
+      database,
+    );
+  }
+
+  Future<void> adoptIfMissing(DownloaderDatabase database) async {
+    final locations = await _sectionLocations(database);
+    if (locations.isNotEmpty) return;
+    final current = await _readConfigurationFile(
+      downloaderIni,
+      allowMissing: true,
+    );
+    final section = '[${database.id}]\ndb_url = ${database.url}\n';
+    await _writeConfigurationFile(
+      downloaderIni,
+      _updateSection(current, database, section),
+      database,
+    );
+  }
+
+  Future<DownloaderConfigurationSnapshot> prepare(
+    DownloaderDatabase database, {
+    String? filter,
+  }) async {
+    final locations = await _sectionLocations(database);
+    final path = locations.isEmpty ? downloaderIni : locations.single;
+    final original = await _readConfigurationFile(
+      path,
+      allowMissing: locations.isEmpty,
+    );
+    final filterLine = filter == null ? '' : 'filter = $filter\n';
+    final section =
+        '[${database.id}]\ndb_url = ${database.url}\n$filterLine';
+    await _writeConfigurationFile(
+      path,
+      _updateSection(original, database, section),
+      database,
+    );
+    return DownloaderConfigurationSnapshot(path, original);
+  }
+
+  Future<void> restore(DownloaderConfigurationSnapshot snapshot) async {
+    final result = await connectionService.uploadText(
+      text: snapshot.contents,
+      remotePath: snapshot.path,
+    );
+    if (!result.success) {
+      throw Exception('Could not restore ${snapshot.path}.');
+    }
+  }
+
+  Future<String> _readConfigurationFile(
+    String path, {
+    required bool allowMissing,
+  }) async {
+    const presentMarker = '__MC_INI_PRESENT__';
+    const missingMarker = '__MC_INI_MISSING__';
+    final result = await connectionService.runCommand(
+      "if [ -f ${_quote(path)} ]; then printf '$presentMarker\\n'; base64 ${_quote(path)}; "
+      "else printf '$missingMarker\\n'; fi",
+    );
+    if (!result.success) {
+      throw Exception('Could not read $path: ${result.message}');
+    }
+
+    final output = result.message.replaceAll('\r\n', '\n');
+    if (output == missingMarker) {
+      if (allowMissing) return '';
+      throw Exception('Could not read $path because it no longer exists.');
+    }
+    if (output != presentMarker && !output.startsWith('$presentMarker\n')) {
+      throw Exception('Could not read $path.');
+    }
+
+    final encoded = output == presentMarker
+        ? ''
+        : output
+            .substring(presentMarker.length + 1)
+            .replaceAll(RegExp(r'\s+'), '');
+    try {
+      return utf8.decode(base64.decode(encoded), allowMalformed: true);
+    } catch (_) {
+      throw Exception('Could not decode $path.');
+    }
+  }
+
+  Future<void> _writeConfigurationFile(
+    String path,
+    String contents,
+    DownloaderDatabase database,
+  ) async {
+    final result = await connectionService.uploadText(
+      text: contents,
+      remotePath: path,
+    );
+    if (!result.success) {
+      throw Exception('Could not update ${database.id} in $path.');
+    }
+  }
+
+  String _updateSection(
+    String contents,
+    DownloaderDatabase database,
+    String section,
+  ) {
+    final current = contents
+        .replaceAll('\r\n', '\n')
+        .replaceAll('\r', '\n');
+    final lines = current.split('\n');
+    final wanted = database.id.toLowerCase();
+    int? start;
+    var end = lines.length;
+    for (var index = 0; index < lines.length; index++) {
+      final match = RegExp(r'^\s*\[([^\]]+)\](?:\s*[;#].*)?$')
+          .firstMatch(lines[index]);
+      if (match == null) continue;
+      if (start == null && match.group(1)!.trim().toLowerCase() == wanted) {
+        start = index;
+      } else if (start != null) {
+        end = index;
+        break;
+      }
+    }
+    final replacement = section.replaceAll(RegExp(r'\n+$'), '').split('\n');
+    if (start == null) {
+      final base = current.replaceFirst(RegExp(r'\n+$'), '');
+      return '${base.isEmpty ? '' : '$base\n\n'}${replacement.join('\n')}\n';
+    }
+    lines.replaceRange(start, end, replacement);
+    return '${lines.join('\n').replaceFirst(RegExp(r'\n+$'), '')}\n';
   }
 
   Future<String> _version() async {
@@ -214,10 +355,30 @@ class DownloaderActions {
           ? result.error
           : 'Downloader update check failed.');
     }
-    final output = '${result.output}\n${result.error}'.toLowerCase();
+    final output = '${result.output}\n${result.error}';
+    final filteredChecks = RegExp(r'\d+\.\d+\.\d+').hasMatch(output);
+    final states = <String, ({bool recognized, bool updateAvailable})>{
+      for (final database in unique)
+        database.id: _databaseCheckState(output, database.id),
+    };
+    if (filteredChecks) {
+      for (final database in unique) {
+        if (states[database.id]?.recognized == true) continue;
+        final single = await _runCheck([database]);
+        if (!single.success) {
+          if (_isUnsupported(single)) throw Exception(updateRequiredMessage);
+          continue;
+        }
+        states[database.id] = _databaseCheckState(
+          '${single.output}\n${single.error}',
+          database.id,
+          allowUnlabelledStatus: true,
+        );
+      }
+    }
     return {
       for (final database in unique)
-        database.id: _databaseNeedsUpdate(output, database.id),
+        database.id: states[database.id]?.updateAvailable ?? false,
     };
   }
 
@@ -330,22 +491,73 @@ class DownloaderActions {
     );
   }
 
-  bool _databaseNeedsUpdate(String output, String id) {
+  ({bool recognized, bool updateAvailable}) _databaseCheckState(
+    String output,
+    String id, {
+    bool allowUnlabelledStatus = false,
+  }) {
     final lines = output.split(RegExp(r'\r\n|\n|\r'));
     final shortId = id.split('/').last.toLowerCase();
     final normalizedShort = shortId.replaceAll(RegExp(r'[^a-z0-9]+'), '');
+    final aliases = <String>{id.toLowerCase(), shortId};
+    final machineEvents = <String>[];
+    for (final line in lines.where((line) => line.startsWith('DLP1\t'))) {
+      final fields = <String, String>{};
+      for (final token in line.split('\t').skip(1)) {
+        final separator = token.indexOf(':');
+        if (separator < 0) continue;
+        fields[token.substring(0, separator).trim().toLowerCase()] =
+            token.substring(separator + 1).trim();
+      }
+      final event = (fields['event'] ?? '').toLowerCase();
+      final eventDatabase = (fields['db'] ?? '').toLowerCase();
+      final normalizedEventDatabase = eventDatabase
+          .split('/')
+          .last
+          .replaceAll(RegExp(r'[^a-z0-9]+'), '');
+      if (eventDatabase.isNotEmpty &&
+          (aliases.contains(eventDatabase) ||
+              normalizedEventDatabase == normalizedShort)) {
+        machineEvents.add(event);
+      }
+    }
+    if (machineEvents.contains('check_db_need_update')) {
+      return (recognized: true, updateAvailable: true);
+    }
+    if (machineEvents.contains('check_db_up_to_date')) {
+      return (recognized: true, updateAvailable: false);
+    }
+    if (machineEvents.contains('check_db_fail')) {
+      return (recognized: false, updateAvailable: false);
+    }
     final index = lines.indexWhere((line) {
       final lowered = line.toLowerCase();
       final normalizedLine = lowered.replaceAll(RegExp(r'[^a-z0-9]+'), '');
-      return lowered.contains(id.toLowerCase()) ||
-          lowered.contains(shortId) ||
+      return aliases.any(lowered.contains) ||
           (normalizedShort.isNotEmpty && normalizedLine.contains(normalizedShort));
     });
-    if (index < 0) return false;
-    final end = index + 8 < lines.length ? index + 8 : lines.length;
-    final relevant = lines.sublist(index, end).join('\n').toLowerCase();
-    return ['update available', 'update_available', 'outdated', 'not up to date', 'needs update']
-        .any(relevant.contains);
+    if (index < 0 && !allowUnlabelledStatus) {
+      return (recognized: false, updateAvailable: false);
+    }
+    final relevant = (index < 0
+            ? lines
+            : lines.sublist(
+                index,
+                index + 8 < lines.length ? index + 8 : lines.length,
+              ))
+        .join('\n')
+        .toLowerCase();
+    final needsUpdate = [
+      'update available', 'update_available', 'outdated', 'not up to date',
+      'needs update', 'needs to be updated', 'need to be updated',
+      'files to update',
+    ].any(relevant.contains);
+    final upToDate = [
+      'up to date', 'up-to-date', 'up_to_date', 'nothing to update',
+      'no updates needed', 'no files to update',
+      'all files are up to date', 'everything is up to date',
+    ].any(relevant.contains);
+    return (recognized: needsUpdate || upToDate, updateAvailable: needsUpdate);
   }
 
   Future<StreamedCommandResult> runOnly(DownloaderDatabase database, void Function(String line) onLogLine) async {
@@ -353,6 +565,28 @@ class DownloaderActions {
     final result = await connectionService.runCommandStream(
       command: '${_command(['--run-only', database.id])} 2>&1',
       onStdoutLine: onLogLine, onStderrLine: onLogLine,
+    );
+    if (!result.success && _isUnsupported(result)) return _unsupportedResult();
+    return result;
+  }
+
+  Future<StreamedCommandResult> runOnlyPrepared(
+    DownloaderDatabase database,
+    void Function(String line) onLogLine,
+  ) => runOnlyManyPrepared([database], onLogLine);
+
+  Future<StreamedCommandResult> runOnlyManyPrepared(
+    List<DownloaderDatabase> databases,
+    void Function(String line) onLogLine,
+  ) async {
+    final ids = <String>{for (final database in databases) database.id}.toList();
+    if (ids.isEmpty) {
+      return const StreamedCommandResult(success: true, output: '', error: '');
+    }
+    final result = await connectionService.runCommandStream(
+      command: '${_command(['--run-only', ...ids])} 2>&1',
+      onStdoutLine: onLogLine,
+      onStderrLine: onLogLine,
     );
     if (!result.success && _isUnsupported(result)) return _unsupportedResult();
     return result;

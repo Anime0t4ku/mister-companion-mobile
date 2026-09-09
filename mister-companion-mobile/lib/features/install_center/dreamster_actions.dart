@@ -94,6 +94,17 @@ class DreamsterActions {
     return const StreamedCommandResult(success: true, output: '', error: '');
   }
 
+  Future<void> finishDownloaderInstall() async {
+    await connectionService.runCommand(
+      'mkdir -p /media/fat/games/Dreamcast; '
+      'chmod +x /media/fat/Scripts/DreamSTer.sh '
+      '/media/fat/minicast/load_fpga_bitstream '
+      '/media/fat/minicast/minicast.elf '
+      '/media/fat/minicast/setup_hdmi 2>/dev/null || true; '
+      'rm -f $marker',
+    );
+  }
+
   Future<StreamedCommandResult> uninstall(void Function(String) log) async {
     log('Removing DreamSTer...');
     final result = await connectionService.runCommand('rm -f /media/fat/Scripts/DreamSTer.sh; rm -rf /media/fat/minicast');

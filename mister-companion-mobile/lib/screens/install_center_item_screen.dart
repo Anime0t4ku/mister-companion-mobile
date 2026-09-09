@@ -95,6 +95,11 @@ class _InstallCenterItemScreenState extends State<InstallCenterItemScreen> {
       title: labels.title,
       runningLabel: labels.running,
       completedLabel: labels.completed,
+      allowReconnectAfterDisconnect:
+          widget.installCenterService.usesDownloader(widget.item),
+      reconnectingLabel: 'MiSTer may be rebooting, trying to reconnect...',
+      reconnectedLabel: 'MiSTer reconnected.',
+      reconnectFailedLabel: 'MiSTer did not reconnect automatically.',
       taskRunner: (onLogLine) {
         if (widget.item.type == 'wallpaper_pack') {
           return widget.installCenterService.installWallpaperVariant(
@@ -123,6 +128,11 @@ class _InstallCenterItemScreenState extends State<InstallCenterItemScreen> {
       title: labels.title,
       runningLabel: labels.running,
       completedLabel: labels.completed,
+      allowReconnectAfterDisconnect:
+          widget.installCenterService.usesDownloader(widget.item),
+      reconnectingLabel: 'MiSTer may be rebooting, trying to reconnect...',
+      reconnectedLabel: 'MiSTer reconnected.',
+      reconnectFailedLabel: 'MiSTer did not reconnect automatically.',
       taskRunner: (onLogLine) {
         return widget.installCenterService.uninstall(widget.item, onLogLine);
       },

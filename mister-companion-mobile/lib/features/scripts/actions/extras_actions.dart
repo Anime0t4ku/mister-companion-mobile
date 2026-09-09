@@ -341,6 +341,17 @@ String _normalizeIniTextForAppend(String text) {
     return true;
   }
 
+  Future<void> ensure3sArmIniForDownloader(ExtraLogCallback log) async {
+    if (await _ensureIniBlock()) log('Updated MiSTer.ini to [3S-ARM]');
+  }
+
+  Future<void> finish3sArmDownloaderInstall() async {
+    await connectionService.runCommand(
+      'chmod +x ${_quote(remoteLauncherPath)}; '
+      'rm -f ${_quote(remoteVersionFile)} ${_quote(oldRemoteVersionFile)}',
+    );
+  }
+
   Future<bool> _removeIniBlock() async {
     final current = await _readRemoteText(remoteIniPath);
     if (current.isEmpty) {
@@ -1180,6 +1191,19 @@ hardcore=0
       await _writeRemoteText('/media/fat/MiSTer.ini', updated);
       log('Added Sonic Mania blocks to MiSTer.ini');
     }
+  }
+
+  Future<void> ensureSonicManiaIniForDownloader(
+    void Function(String line) log,
+  ) => _ensureSonicManiaIniBlocks(log);
+
+  Future<void> finishSonicManiaDownloaderInstall() async {
+    await connectionService.runCommand(
+      'chmod +x /media/fat/MiSTer_SonicMania '
+      '/media/fat/games/sonic-mania/bin/RSDKv5U '
+      '/media/fat/games/sonic-mania/scripts/run-mania.sh 2>/dev/null || true; '
+      'rm -f /media/fat/games/sonic-mania/.mister_companion_version',
+    );
   }
 
   Future<void> uploadSonicManiaData(String localPath, void Function(String line) log) async {
