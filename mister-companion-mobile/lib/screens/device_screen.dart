@@ -9,6 +9,7 @@ import '../features/scripts/actions/static_wallpaper_actions.dart';
 import '../features/scripts/actions/update_all_actions.dart';
 import '../main.dart';
 import '../services/connection_service.dart';
+import '../services/cloud_account_service.dart';
 import '../services/mister_hifi_service.dart';
 import '../services/scripts_service.dart';
 import '../services/zaparoo_service.dart';
@@ -36,6 +37,7 @@ class _DeviceScreenState extends State<DeviceScreen> {
   final MisterHiFiService _hiFiService = MisterHiFiService();
 
   StreamSubscription<void>? _connectionStateSubscription;
+  StreamSubscription<void>? _cloudStateSubscription;
   StreamSubscription<dynamic>? _hiFiSubscription;
   WebSocket? _hiFiSocket;
   Timer? _nowPlayingTimer;
@@ -116,6 +118,9 @@ class _DeviceScreenState extends State<DeviceScreen> {
 
       setState(() {});
     });
+    _cloudStateSubscription = CloudAccountService.instance.stateChanges.listen((_) {
+      if (mounted) setState(() {});
+    });
 
     TabActivation.selectedIndex.addListener(_handleTabActivated);
   }
@@ -124,6 +129,7 @@ class _DeviceScreenState extends State<DeviceScreen> {
   void dispose() {
     TabActivation.selectedIndex.removeListener(_handleTabActivated);
     _connectionStateSubscription?.cancel();
+    _cloudStateSubscription?.cancel();
     _nowPlayingTimer?.cancel();
     _disconnectHiFi();
     super.dispose();
@@ -894,6 +900,52 @@ class _DeviceScreenState extends State<DeviceScreen> {
     return ListView(
       padding: const EdgeInsets.all(16.0),
       children: [
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text.rich(
+                  TextSpan(
+                    children: [
+                      const TextSpan(text: 'MiSTer: '),
+                      TextSpan(
+                        text: isConnected ? 'Connected' : 'Disconnected',
+                        style: TextStyle(
+                          color: isConnected ? Colors.green : Colors.red,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                if (CloudAccountService.instance.isLinked) ...[
+                  const SizedBox(height: 4),
+                  Text.rich(
+                    TextSpan(
+                      children: [
+                        const TextSpan(text: 'Cloud: '),
+                        TextSpan(
+                          text: CloudAccountService.instance.statusLabel,
+                          style: TextStyle(
+                            color: CloudAccountService.instance.statusLabel == 'Active'
+                                ? Colors.green
+                                : CloudAccountService.instance.statusLabel == 'Syncing'
+                                    ? Colors.blue
+                                    : Colors.red,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 12),
         if (_isReconnectingAfterReboot) ...[
           Card(
             child: ListTile(

@@ -20,9 +20,13 @@ import 'screens/zapscripts_screen.dart';
 import 'models/mister_device.dart';
 import 'services/config_repository.dart';
 import 'services/connection_service.dart';
+import 'services/cloud_account_service.dart';
+import 'screens/cloud_profile_conflict_dialog.dart';
+import 'screens/cloud_update_all_source_conflict_dialog.dart';
 import 'services/foreground_connection_service.dart';
 
 const _brandPurple = Color(0xFF6750A4);
+final GlobalKey<NavigatorState> rootNavigatorKey = GlobalKey<NavigatorState>();
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -74,6 +78,19 @@ class _MiSTerCompanionAppState extends State<MiSTerCompanionApp>
     _connectionService.setAppInBackground(false);
     unawaited(ForegroundConnectionService.instance.initialize());
     _loadThemeMode();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final context = rootNavigatorKey.currentContext;
+      unawaited(CloudAccountService.instance.initialize(
+        profileResolver: context == null
+            ? null
+            : (conflict, reservedNames) =>
+                showProfileSyncConflictDialog(context, conflict, reservedNames),
+        sourceResolver: context == null
+            ? null
+            : (conflict) =>
+                showUpdateAllSourceSyncConflictDialog(context, conflict),
+      ));
+    });
 
     TabActions.setThemeMode = _setThemeMode;
     TabActions.getThemeMode = () => _themeMode;
@@ -370,6 +387,7 @@ class _MiSTerCompanionAppState extends State<MiSTerCompanionApp>
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
+      navigatorKey: rootNavigatorKey,
       title: 'MiSTer Companion Mobile',
       debugShowCheckedModeBanner: false,
       theme: _buildTheme(Brightness.light),

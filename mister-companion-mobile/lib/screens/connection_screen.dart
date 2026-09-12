@@ -7,6 +7,9 @@ import '../models/mister_device.dart';
 import '../models/scan_result.dart';
 import '../services/config_repository.dart';
 import '../services/connection_service.dart';
+import '../services/cloud_account_service.dart';
+import 'cloud_profile_conflict_dialog.dart';
+import 'cloud_update_all_source_conflict_dialog.dart';
 import '../widgets/device_card.dart';
 import 'edit_device_screen.dart';
 import 'network_scan_screen.dart';
@@ -26,6 +29,7 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
   final ConnectionService _connectionService = ConnectionService.instance;
 
   StreamSubscription<void>? _connectionStateSubscription;
+  StreamSubscription<void>? _cloudStateSubscription;
 
   List<MiSTerDevice> _devices = [];
 
@@ -48,6 +52,14 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
       if (!mounted) return;
       setState(() {});
     });
+    _cloudStateSubscription = CloudAccountService.instance.stateChanges.listen((_) {
+      if (!mounted) return;
+      if (!CloudAccountService.instance.isSyncing && !_isBusy) {
+        unawaited(_loadConfig());
+      } else {
+        setState(() {});
+      }
+    });
 
     TabActivation.selectedIndex.addListener(_handleTabActivated);
   }
@@ -56,6 +68,7 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
   void dispose() {
     TabActivation.selectedIndex.removeListener(_handleTabActivated);
     _connectionStateSubscription?.cancel();
+    _cloudStateSubscription?.cancel();
     _manualIpController.dispose();
     _manualUsernameController.dispose();
     _manualPasswordController.dispose();
@@ -144,6 +157,7 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
     });
 
     await _saveConfig();
+    await _syncCloudProfiles();
     _showMessage('Saved ${device.name}.');
   }
 
@@ -158,6 +172,7 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
     });
 
     await _saveConfig();
+    await _syncCloudProfiles();
     await _connectToDevice(device);
   }
 
@@ -248,6 +263,7 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
     });
 
     await _saveConfig();
+    await _syncCloudProfiles();
   }
 
   Future<void> _deleteDevice(int index) async {
@@ -280,6 +296,8 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
       await _connectionService.disconnect();
     }
 
+    await CloudAccountService.instance.queueProfileDeletion(device.cloudItemId);
+
     setState(() {
       if (_lastConnected == device.name) {
         _lastConnected = null;
@@ -289,6 +307,7 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
     });
 
     await _saveConfig();
+    await _syncCloudProfiles();
   }
 
   Future<void> _connectToDevice(MiSTerDevice device) async {
@@ -438,6 +457,22 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
     );
   }
 
+  Future<void> _syncCloudProfiles() async {
+    final cloud = CloudAccountService.instance;
+    if (!cloud.isLinked || !mounted) return;
+    try {
+      await cloud.connectAndSync(
+        profileResolver: (conflict, reservedNames) =>
+            showProfileSyncConflictDialog(context, conflict, reservedNames),
+        sourceResolver: (conflict) =>
+            showUpdateAllSourceSyncConflictDialog(context, conflict),
+      );
+      if (mounted) await _loadConfig();
+    } catch (_) {
+      // The cloud status exposes the failure; local profile changes remain saved.
+    }
+  }
+
   void _showMessage(String message) {
     if (!mounted) {
       return;
@@ -510,6 +545,27 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
                       ? 'Connected to: ${connectedName ?? connectedHost ?? 'Unknown'}'
                       : 'Disconnected',
                 ),
+                if (CloudAccountService.instance.isLinked) ...[
+                  const SizedBox(height: 4),
+                  Text.rich(
+                    TextSpan(
+                      children: [
+                        const TextSpan(text: 'Cloud: '),
+                        TextSpan(
+                          text: CloudAccountService.instance.statusLabel,
+                          style: TextStyle(
+                            color: CloudAccountService.instance.statusLabel == 'Active'
+                                ? Colors.green
+                                : CloudAccountService.instance.statusLabel == 'Syncing'
+                                    ? Colors.blue
+                                    : Colors.red,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
                 if (_lastConnected != null && !isConnected) ...[
                   const SizedBox(height: 4),
                   Text('Last connected: $_lastConnected'),

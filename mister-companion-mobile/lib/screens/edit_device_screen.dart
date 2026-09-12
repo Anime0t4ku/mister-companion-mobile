@@ -68,6 +68,7 @@ class _EditDeviceScreenState extends State<EditDeviceScreen> {
       ip: _ipController.text.trim(),
       username: _usernameController.text.trim(),
       password: _passwordController.text,
+      cloudItemId: widget.device?.cloudItemId ?? '',
     );
 
     Navigator.of(context).pop(device);

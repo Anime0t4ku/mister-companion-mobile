@@ -1,37 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
-class UpdateAllExtraSource {
-  final String displayName;
-  final String databaseId;
-  final String databaseUrl;
-  final String iniBlock;
-  final bool enabled;
-
-  const UpdateAllExtraSource({
-    required this.displayName,
-    required this.databaseId,
-    required this.databaseUrl,
-    this.iniBlock = '',
-    required this.enabled,
-  });
-
-  UpdateAllExtraSource copyWith({String? displayName, String? databaseId, String? databaseUrl, String? iniBlock, bool? enabled}) => UpdateAllExtraSource(
-    displayName: displayName ?? this.displayName,
-    databaseId: databaseId ?? this.databaseId,
-    databaseUrl: databaseUrl ?? this.databaseUrl,
-    iniBlock: iniBlock ?? this.iniBlock,
-    enabled: enabled ?? this.enabled,
-  );
-
-  Map<String, dynamic> toJson() => {'display_name': displayName, 'database_id': databaseId, 'db_url': databaseUrl, 'ini_block': iniBlock};
-  factory UpdateAllExtraSource.fromJson(Map<String, dynamic> json) => UpdateAllExtraSource(
-    displayName: (json['display_name'] ?? '').toString(),
-    databaseId: (json['database_id'] ?? '').toString(),
-    databaseUrl: (json['db_url'] ?? '').toString(),
-    iniBlock: (json['ini_block'] ?? '').toString(),
-    enabled: json['enabled'] == true,
-  );
-}
+import '../models/update_all_extra_source.dart';
+import '../services/cloud_account_service.dart';
+import '../services/update_all_sources_repository.dart';
+import 'cloud_profile_conflict_dialog.dart';
+import 'cloud_update_all_source_conflict_dialog.dart';
 
 class UpdateAllExtraSourcesScreen extends StatefulWidget {
   final List<UpdateAllExtraSource> sources;
@@ -42,8 +17,35 @@ class UpdateAllExtraSourcesScreen extends StatefulWidget {
 
 class _UpdateAllExtraSourcesScreenState extends State<UpdateAllExtraSourcesScreen> {
   late List<UpdateAllExtraSource> _sources;
+  final UpdateAllSourcesRepository _repository = UpdateAllSourcesRepository();
+  bool _saving = false;
+
   @override
   void initState() { super.initState(); _sources = List.of(widget.sources); }
+
+  Future<void> _persist({bool syncCloud = true}) async {
+    if (_saving) return;
+    _saving = true;
+    try {
+      await _repository.save(_sources);
+      if (syncCloud && CloudAccountService.instance.isLinked && mounted) {
+        await CloudAccountService.instance.syncAfterLocalUpdateAllChange(
+          profileResolver: (conflict, reservedNames) =>
+              showProfileSyncConflictDialog(context, conflict, reservedNames),
+          sourceResolver: (conflict) =>
+              showUpdateAllSourceSyncConflictDialog(context, conflict),
+        );
+        if (mounted) {
+          final refreshed = await _repository.load();
+          setState(() => _sources = refreshed);
+        }
+      }
+    } catch (_) {
+      // The local change is already saved. Cloud status will expose retry state.
+    } finally {
+      _saving = false;
+    }
+  }
 
   Future<void> _edit([int? index]) async {
     final result = await Navigator.of(context).push<UpdateAllExtraSource>(MaterialPageRoute(
@@ -54,6 +56,7 @@ class _UpdateAllExtraSourcesScreenState extends State<UpdateAllExtraSourcesScree
     ));
     if (result == null || !mounted) return;
     setState(() => index == null ? _sources.add(result) : _sources[index] = result);
+    await _persist();
   }
 
   Future<void> _delete(int index) async {
@@ -62,7 +65,12 @@ class _UpdateAllExtraSourcesScreenState extends State<UpdateAllExtraSourcesScree
       content: Text('Remove "${_sources[index].displayName}"?'),
       actions: [TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')), FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Remove'))],
     )) ?? false;
-    if (yes && mounted) setState(() => _sources.removeAt(index));
+    if (yes && mounted) {
+      final removed = _sources[index];
+      await CloudAccountService.instance.queueUpdateAllSourceDeletion(removed.cloudItemId);
+      setState(() => _sources.removeAt(index));
+      await _persist();
+    }
   }
 
   @override
@@ -74,7 +82,10 @@ class _UpdateAllExtraSourcesScreenState extends State<UpdateAllExtraSourcesScree
       if (_sources.isEmpty) const Padding(padding: EdgeInsets.symmetric(vertical: 48, horizontal: 24), child: Center(child: Text('No extra sources added.', textAlign: TextAlign.center))),
       for (var index = 0; index < _sources.length; index++) Card(child: SwitchListTile(
         value: _sources[index].enabled,
-        onChanged: (value) => setState(() => _sources[index] = _sources[index].copyWith(enabled: value)),
+        onChanged: _saving ? null : (value) {
+          setState(() => _sources[index] = _sources[index].copyWith(enabled: value));
+          unawaited(_persist(syncCloud: false));
+        },
         title: Text(_sources[index].displayName),
         subtitle: Text('${_sources[index].databaseId}\n${_sources[index].databaseUrl}'),
         secondary: PopupMenuButton<String>(
@@ -129,7 +140,7 @@ class _ExtraSourceEditorScreenState extends State<_ExtraSourceEditorScreen> {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Enter a display name, valid database ID, and HTTP or HTTPS database URL.'))); return;
     }
     if (widget.existingIds.contains(id.toLowerCase())) { ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('That database ID is already in use.'))); return; }
-    Navigator.pop(context, UpdateAllExtraSource(displayName: name, databaseId: id, databaseUrl: url, iniBlock: _iniBlock, enabled: widget.initial?.enabled ?? true));
+    Navigator.pop(context, UpdateAllExtraSource(displayName: name, databaseId: id, databaseUrl: url, iniBlock: _iniBlock, enabled: widget.initial?.enabled ?? true, cloudItemId: widget.initial?.cloudItemId ?? ''));
   }
 
   @override

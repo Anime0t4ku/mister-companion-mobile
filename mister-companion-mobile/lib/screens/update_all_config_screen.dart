@@ -8,6 +8,8 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../features/scripts/actions/retroaccount_actions.dart';
 import '../services/connection_service.dart';
+import '../services/update_all_sources_repository.dart';
+import '../models/update_all_extra_source.dart';
 import 'update_all_extra_sources_screen.dart';
 
 class UpdateAllConfigScreen extends StatefulWidget {
@@ -1565,11 +1567,11 @@ db_url = https://raw.githubusercontent.com/theypsilon/Update_All_MiSTer/db/updat
           : '';
 
       await _writeRemoteFile(_mainDownloaderPath, normalizedMain);
-      final preferences = await SharedPreferences.getInstance();
-      await preferences.setString(
-        _extraSourcesPreference,
-        json.encode(_extraSources.map((source) => source.toJson()).toList()),
-      );
+      // Source definitions are persisted immediately from the Extra Sources
+      // manager. Reload the repository here so Save Configuration only applies
+      // the latest selections to this MiSTer instead of overwriting cloud/local
+      // source state with a stale screen snapshot.
+      _extraSources = await UpdateAllSourcesRepository().load();
       final customSourceParts = <String>[
         if (_extraSourcesUnmanagedText.trim().isNotEmpty)
           _extraSourcesUnmanagedText.trim(),
@@ -1628,12 +1630,14 @@ db_url = https://raw.githubusercontent.com/theypsilon/Update_All_MiSTer/db/updat
   }
 
   Future<void> _configureExtraSources() async {
-    final result = await Navigator.of(context).push<List<UpdateAllExtraSource>>(
+    await Navigator.of(context).push<List<UpdateAllExtraSource>>(
       MaterialPageRoute(
         builder: (_) => UpdateAllExtraSourcesScreen(sources: _extraSources),
       ),
     );
-    if (result != null && mounted) setState(() => _extraSources = result);
+    if (!mounted) return;
+    final persisted = await UpdateAllSourcesRepository().load();
+    if (mounted) setState(() => _extraSources = persisted);
   }
 
   Widget _buildSectionCard({
