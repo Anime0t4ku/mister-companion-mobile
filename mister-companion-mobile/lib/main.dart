@@ -420,6 +420,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen>
   static const double _menuWidth = 288;
   static const double _edgeSwipeWidth = 24;
   static const double _velocityThreshold = 700;
+  static const double _windowedIPadLeadingInset = 148;
 
   int _selectedIndex = 0;
   String _versionLabel = '';
@@ -483,6 +484,36 @@ class _MainNavigationScreenState extends State<MainNavigationScreen>
   bool get _currentScreenOwnsAppBar =>
       _titles[_selectedIndex] == 'Install Center' ||
       _titles[_selectedIndex] == 'Remote';
+
+  bool _isWindowedIPad(BuildContext context) {
+    if (!Platform.isIOS) {
+      return false;
+    }
+
+    final windowSize = MediaQuery.sizeOf(context);
+    if (windowSize.shortestSide < 600) {
+      return false;
+    }
+
+    final display = View.of(context).display;
+    final displaySize = Size(
+      display.size.width / display.devicePixelRatio,
+      display.size.height / display.devicePixelRatio,
+    );
+
+    final windowShortSide = windowSize.shortestSide;
+    final windowLongSide = windowSize.longestSide;
+    final displayShortSide = displaySize.shortestSide;
+    final displayLongSide = displaySize.longestSide;
+
+    // iPadOS does not currently expose the window-control cluster as normal
+    // Flutter safe-area padding. Detect a genuinely windowed iPad by comparing
+    // the Flutter window with the physical display and reserve the top-left
+    // area only in that case. A small tolerance avoids treating ordinary
+    // fullscreen system insets as windowed mode.
+    return windowShortSide < displayShortSide * 0.97 ||
+        windowLongSide < displayLongSide * 0.97;
+  }
 
   @override
   void initState() {
@@ -1029,6 +1060,10 @@ class _MainNavigationScreenState extends State<MainNavigationScreen>
     final menuLeft = -_menuWidth + (_menuWidth * _menuController.value);
     final backdropOpacity = (_backdropAnimation?.value ?? 0) * 0.18;
     final hideGlobalAppBar = _currentScreenOwnsAppBar;
+    final windowedIPad = _isWindowedIPad(context);
+    final appBarLeadingWidth = windowedIPad
+        ? kToolbarHeight + _windowedIPadLeadingInset
+        : null;
 
     return PopScope(
       canPop: _selectedIndex == 0 && !_isMenuVisible,
@@ -1045,14 +1080,20 @@ class _MainNavigationScreenState extends State<MainNavigationScreen>
             : AppBar(
                 backgroundColor: theme.colorScheme.surface,
                 foregroundColor: theme.colorScheme.onSurface,
+                leadingWidth: appBarLeadingWidth,
                 leading: _isMenuFullyOpen
-                    ? null
-                    : IconButton(
-                        tooltip: 'Show menu',
-                        onPressed: _toggleMenu,
-                        icon: Icon(
-                          Icons.chevron_right,
-                          color: theme.colorScheme.onSurface,
+                    ? (windowedIPad ? const SizedBox.shrink() : null)
+                    : Padding(
+                        padding: EdgeInsets.only(
+                          left: windowedIPad ? _windowedIPadLeadingInset : 0,
+                        ),
+                        child: IconButton(
+                          tooltip: 'Show menu',
+                          onPressed: _toggleMenu,
+                          icon: Icon(
+                            Icons.chevron_right,
+                            color: theme.colorScheme.onSurface,
+                          ),
                         ),
                       ),
                 title: Text(_titles[_selectedIndex]),
