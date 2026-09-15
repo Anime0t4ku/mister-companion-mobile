@@ -304,6 +304,19 @@ class InstallCenterService {
         'thumbnail': 'assets/thumbnails/extras/mister_dvd.png',
       }));
     }
+    if (!items.any((item) => item.handler == 'misterzine_frontend')) {
+      items.add(InstallCenterItem.fromJson(const {
+        'id': 'misterzine_frontend',
+        'category': 'extras',
+        'type': 'extra',
+        'handler': 'misterzine_frontend',
+        'name': 'MiSTerZine Frontend',
+        'author': 'Matija Erceg',
+        'description': 'Browse MiSTer cores and arcade releases directly on your MiSTer, with release tracking, screenshots, installed/update status, and game launching.',
+        'project_url': 'https://github.com/matijaerceg/misterzine-on-device',
+        'thumbnail': 'assets/thumbnails/extras/misterzine_frontend.png',
+      }));
+    }
     if (!items.any((item) => item.handler == 'dvd_player')) {
       items.add(InstallCenterItem.fromJson(const {
         'id': 'dvd_player',
@@ -1186,6 +1199,7 @@ class InstallCenterService {
     'disc_tools' => DownloaderActions.discTools,
     'mister_dvd' => DownloaderActions.misterDvd,
     'dvd_player' => DownloaderActions.dvdPlayer,
+    'misterzine_frontend' => DownloaderActions.misterzineFrontend,
     _ => null,
   };
 

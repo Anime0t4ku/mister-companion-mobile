@@ -71,12 +71,16 @@ class DownloaderActions {
   static const discTools = DownloaderDatabase('MultiDatabases/disc-tools', 'https://raw.githubusercontent.com/theypsilon/MultiDatabases_MiSTer/db/disc-tools/db.json');
   static const misterDvd = DownloaderDatabase('MultiDatabases/mister-dvd', 'https://raw.githubusercontent.com/theypsilon/MultiDatabases_MiSTer/db/mister-dvd/db.json');
   static const dvdPlayer = DownloaderDatabase('MultiDatabases/dvd-player', 'https://raw.githubusercontent.com/theypsilon/MultiDatabases_MiSTer/db/dvd-player/db.json');
+  static const misterzineFrontend = DownloaderDatabase(
+    'misterzine',
+    'https://github.com/matijaerceg/misterzine-on-device/releases/latest/download/misterzine.json.zip',
+  );
 
   static const managedDatabases = <DownloaderDatabase>[
     threeSArm, dreamster, duke3d, megaVgmDrive, misterQuake, mms2Gb,
     paprium, sonicMania, physicalDisc, misterFin, misterMonitor, userProfiles,
     solarus,
-    collectionLauncher, misterHiFi, discTools, misterDvd, dvdPlayer, retroAchievements, zaparoo,
+    collectionLauncher, misterHiFi, discTools, misterDvd, dvdPlayer, misterzineFrontend, retroAchievements, zaparoo,
   ];
 
   final ConnectionService connectionService;

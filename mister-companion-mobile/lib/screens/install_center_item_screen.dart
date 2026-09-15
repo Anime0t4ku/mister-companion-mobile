@@ -888,6 +888,11 @@ Replace it with main=MiSTer_Physical-CD?''',
         actions.add(ScriptAction(label: extra['data_file_present'] == true ? 'Data.rsdk Uploaded' : 'Upload Data.rsdk', onPressed: disabled || extra['upload_enabled'] != true ? null : () => _uploadExtraFile('sonic_data')));
       } else if (item.handler == 'dvd_player') {
         actions.add(ScriptAction(label: extra['libdvdcss_present'] == true ? 'libdvdcss.so.2 Uploaded' : 'Upload libdvdcss.so.2', onPressed: disabled || extra['upload_enabled'] != true ? null : () => _uploadExtraFile('dvd_libdvdcss')));
+      } else if (item.handler == 'mister_dvd') {
+        actions.add(ScriptAction(
+          label: 'Add / Manage Collections',
+          onPressed: disabled || !installed ? null : _openCollectionLauncherManager,
+        ));
       } else if (item.handler == 'retroachievement_cores') {
         actions.add(ScriptAction(label: 'Edit Config', onPressed: disabled || extra['edit_config_enabled'] != true ? null : _editRaCoresConfig));
       } else if (item.handler == 'zaparoo_frontend') {
