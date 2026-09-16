@@ -65,11 +65,28 @@ class _InstallCenterScreenState extends State<InstallCenterScreen> {
       });
     });
 
-    _loadCatalogAndStatus();
+    if (_connectionService.isConnected) {
+      _loadCatalogAndStatus();
+    }
 
     _connectionStateSubscription = _connectionService.stateChanges.listen((_) {
       if (!mounted) return;
-      _refreshStatuses();
+      if (_connectionService.isConnected) {
+        if (_catalog == null) {
+          _loadCatalogAndStatus();
+        } else {
+          _refreshStatuses();
+        }
+      } else {
+        setState(() {
+          _catalog = null;
+          _statuses = const {};
+          _isLoading = false;
+          _isRefreshing = false;
+          _checkingForUpdates = false;
+          _errorText = null;
+        });
+      }
     });
 
     TabActivation.selectedIndex.addListener(_handleTabActivated);
@@ -88,13 +105,16 @@ class _InstallCenterScreenState extends State<InstallCenterScreen> {
   void _handleTabActivated() {
     if (!mounted) return;
     if (TabActivation.selectedIndex.value != _tabIndex) return;
-    if (_isRefreshing || _catalog == null) return;
-
-    _refreshStatuses();
+    if (!_connectionService.isConnected || _isRefreshing) return;
+    if (_catalog == null) {
+      _loadCatalogAndStatus();
+    } else {
+      _refreshStatuses();
+    }
   }
 
   Future<void> _loadCatalogAndStatus({bool forceCatalogRefresh = false}) async {
-    if (_isLoading) return;
+    if (_isLoading || !_connectionService.isConnected) return;
 
     setState(() {
       _isLoading = true;
@@ -106,7 +126,7 @@ class _InstallCenterScreenState extends State<InstallCenterScreen> {
         forceRefresh: forceCatalogRefresh,
       );
 
-      if (!mounted) return;
+      if (!mounted || !_connectionService.isConnected) return;
       setState(() {
         _catalog = catalog;
         _isLoading = false;
@@ -116,7 +136,7 @@ class _InstallCenterScreenState extends State<InstallCenterScreen> {
       // On iOS these checks can take noticeably longer, especially on first open.
       _refreshStatuses();
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || !_connectionService.isConnected) return;
       setState(() {
         _errorText = e.toString();
         _isLoading = false;
@@ -126,7 +146,9 @@ class _InstallCenterScreenState extends State<InstallCenterScreen> {
 
   Future<void> _refreshStatuses({bool checkLatest = false}) async {
     final catalog = _catalog;
-    if (catalog == null || _isRefreshing) return;
+    if (catalog == null || _isRefreshing || !_connectionService.isConnected) {
+      return;
+    }
 
     setState(() {
       _isRefreshing = true;
@@ -140,7 +162,7 @@ class _InstallCenterScreenState extends State<InstallCenterScreen> {
         catalog.items,
         checkLatest: checkLatest,
       );
-      if (!mounted) return;
+      if (!mounted || !_connectionService.isConnected) return;
       setState(() {
         _statuses = statuses;
       });
@@ -150,12 +172,12 @@ class _InstallCenterScreenState extends State<InstallCenterScreen> {
             .toList();
       }
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || !_connectionService.isConnected) return;
       setState(() {
         _errorText = e.toString();
       });
     } finally {
-      if (mounted) {
+      if (mounted && _connectionService.isConnected) {
         setState(() {
           _isRefreshing = false;
           _checkingForUpdates = false;
@@ -163,7 +185,12 @@ class _InstallCenterScreenState extends State<InstallCenterScreen> {
         });
       }
     }
-    if (!mounted || !checkLatest || availableUpdates == null) return;
+    if (!mounted ||
+        !_connectionService.isConnected ||
+        !checkLatest ||
+        availableUpdates == null) {
+      return;
+    }
     if (availableUpdates!.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('No updates available.')),
@@ -294,19 +321,23 @@ class _InstallCenterScreenState extends State<InstallCenterScreen> {
         actions: [
           IconButton(
             tooltip: 'Check updates',
-            onPressed: _isBusy ? null : () => _refreshStatuses(checkLatest: true),
+            onPressed: _isBusy || !_connectionService.isConnected
+                ? null
+                : () => _refreshStatuses(checkLatest: true),
             icon: const Icon(Icons.system_update),
           ),
           IconButton(
             tooltip: 'Reload catalog',
-            onPressed: _isBusy
+            onPressed: _isBusy || !_connectionService.isConnected
                 ? null
                 : () => _loadCatalogAndStatus(forceCatalogRefresh: true),
             icon: const Icon(Icons.refresh),
           ),
         ],
       ),
-      body: _isLoading && catalog == null
+      body: !_connectionService.isConnected
+          ? _buildNeedsConnection()
+          : _isLoading && catalog == null
           ? const Center(child: CircularProgressIndicator())
           : catalog == null
               ? _buildError()
@@ -347,6 +378,25 @@ class _InstallCenterScreenState extends State<InstallCenterScreen> {
                     ],
                   ),
                 ),
+    );
+  }
+
+  Widget _buildNeedsConnection() {
+    return const Center(
+      child: Padding(
+        padding: EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.cable_rounded, size: 48),
+            SizedBox(height: 12),
+            Text(
+              'Connect to a MiSTer to show Install Center',
+              textAlign: TextAlign.center,
+            ),
+          ],
+        ),
+      ),
     );
   }
 

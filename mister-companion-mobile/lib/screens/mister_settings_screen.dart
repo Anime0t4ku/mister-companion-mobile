@@ -604,9 +604,9 @@ class _MiSTerSettingsScreenState extends State<MiSTerSettingsScreen> {
                   value: _settings.scaling,
                   items: const [
                     MiSTerSettingsService.notSetLabel,
-                    'Disabled',
-                    'Low Latency',
-                    'Exact Refresh',
+                    'Compatible Mode (Triple Buffering)',
+                    'Low Latency (1 Frame)',
+                    'Exact Refresh (Original Core Rate)',
                   ],
                   enabled: controlsEnabled && !directVideo,
                   disabledItems: const {MiSTerSettingsService.notSetLabel},

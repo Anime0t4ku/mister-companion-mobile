@@ -111,9 +111,9 @@ class MiSTerSettingsService {
   };
 
   static const Map<String, String> scalingMap = {
-    '0': 'Disabled',
-    '1': 'Exact Refresh',
-    '2': 'Low Latency',
+    '0': 'Compatible Mode (Triple Buffering)',
+    '1': 'Low Latency (1 Frame)',
+    '2': 'Exact Refresh (Original Core Rate)',
   };
 
   static final Map<String, String> scalingReverseMap = {

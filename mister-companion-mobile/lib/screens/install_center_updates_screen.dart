@@ -54,6 +54,7 @@ class _InstallCenterUpdatesScreenState
 
   Future<void> _run(List<InstallCenterItem> items) async {
     if (_running || items.isEmpty) return;
+    if (!await _migrateCifsBeforeUpdate(items)) return;
     setState(() {
       _running = true;
       _output.clear();
@@ -75,6 +76,53 @@ class _InstallCenterUpdatesScreenState
         _output.add(error.isEmpty ? 'Updates finished with errors.' : error);
       }
     });
+  }
+
+  Future<bool> _migrateCifsBeforeUpdate(List<InstallCenterItem> items) async {
+    if (!items.any((item) => item.handler == 'cifs_mount')) return true;
+
+    try {
+      if (!await widget.service.cifsMigrationAvailable()) return true;
+      if (!mounted) return false;
+      final confirmed = await showDialog<bool>(
+            context: context,
+            builder: (context) => AlertDialog(
+              title: const Text('Migrate CIFS Configuration'),
+              content: const Text(
+                'CIFS settings were found inside cifs_mount.sh, but cifs_mount.ini does not exist.\n\n'
+                'Migrate these settings to cifs_mount.ini now?\n\n'
+                'The scripts will only be updated after the migration succeeds.',
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.of(context).pop(false),
+                  child: const Text('Cancel'),
+                ),
+                FilledButton(
+                  onPressed: () => Navigator.of(context).pop(true),
+                  child: const Text('Migrate'),
+                ),
+              ],
+            ),
+          ) ??
+          false;
+      if (!confirmed) return false;
+      final migrated = await widget.service.migrateCifsConfiguration();
+      if (migrated) return true;
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('No embedded CIFS configuration was migrated.')),
+        );
+      }
+      return false;
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not migrate CIFS configuration: $error')),
+        );
+      }
+      return false;
+    }
   }
 
   Future<void> _reconnectAfterReboot() async {

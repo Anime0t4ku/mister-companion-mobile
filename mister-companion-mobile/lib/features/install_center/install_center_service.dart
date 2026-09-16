@@ -50,7 +50,9 @@ class InstallCenterService {
   };
 
   static bool isSupportedScriptUpdateHandler(String handler) {
-    return handler == 'zaparoo' || _scriptUpdateFilenames.containsKey(handler);
+    return handler == 'zaparoo' ||
+        handler == 'cifs_mount' ||
+        _scriptUpdateFilenames.containsKey(handler);
   }
 
   bool supportsItemUpdateCheck(InstallCenterItem item) {
@@ -108,6 +110,14 @@ class InstallCenterService {
     final value = _lastDownloaderUninstallMissingDrives;
     _lastDownloaderUninstallMissingDrives = false;
     return value;
+  }
+
+  Future<bool> cifsMigrationAvailable() async {
+    return (await _cifsMountActions.migrationInfo()).available;
+  }
+
+  Future<bool> migrateCifsConfiguration() async {
+    return _cifsMountActions.migrateEmbeddedConfiguration();
   }
 
   InstallCenterService({
@@ -607,6 +617,7 @@ class InstallCenterService {
     final installed = result.success && result.message.trim() == 'installed';
     final extra = <String, dynamic>{};
     var statusText = installed ? 'Installed' : 'Not installed';
+    CifsInstalledState? cifsInstalledState;
 
     if (installed) {
       if (handler == 'update_all') {
@@ -619,14 +630,16 @@ class InstallCenterService {
         statusText = enabled ? 'Installed, service enabled' : 'Installed, service disabled';
       } else if (handler == 'cifs_mount') {
         final configured = await _cifsMountActions.isConfigured();
-        final umountInstalled = await _cifsMountActions.isUmountInstalled();
-        final needsCommon = await _cifsMountActions.installedMountNeedsCommon();
-        final commonInstalled = await _cifsMountActions.isCommonInstalled();
-        final missingRequiredHelper = !umountInstalled || (needsCommon && !commonInstalled);
+        cifsInstalledState = await _cifsMountActions.installedState();
+        final migration = await _cifsMountActions.migrationInfo(
+          mountText: cifsInstalledState.mountText,
+        );
+        final missingRequiredHelper = cifsInstalledState.umountText.trim().isEmpty;
         extra['configured'] = configured;
         extra['missing_required_helper'] = missingRequiredHelper;
+        extra['cifs_migration_available'] = migration.available;
         statusText = missingRequiredHelper
-            ? 'Installed, helper missing'
+            ? 'Installed, cifs_umount.sh missing'
             : configured
                 ? 'Installed, configured'
                 : 'Installed, not configured';
@@ -676,11 +689,20 @@ class InstallCenterService {
     var latestError = '';
     var updateAvailable = false;
 
-    if (installed && handler == 'cifs_mount' && extra['missing_required_helper'] == true) {
-      updateAvailable = true;
+    if (installed && handler == 'cifs_mount') {
+      try {
+        final updateStatus = await _checkCifsUpdate(
+          cifsInstalledState ?? await _cifsMountActions.installedState(),
+          checkLatest: checkLatest,
+        );
+        updateAvailable = updateStatus.updateAvailable;
+        latestError = updateStatus.error;
+      } catch (e) {
+        latestError = e.toString();
+      }
     }
 
-    if (installed && checkLatest) {
+    if (installed && checkLatest && handler != 'cifs_mount') {
       try {
         final updateStatus = handler == 'zaparoo'
             ? await _checkDownloaderScriptUpdate(DownloaderActions.zaparoo)
@@ -696,6 +718,15 @@ class InstallCenterService {
       }
     }
 
+    final migrationAvailable = extra['cifs_migration_available'] == true;
+    if (updateAvailable && migrationAvailable) {
+      statusText = 'Update available; configuration migration required';
+    } else if (updateAvailable) {
+      statusText = 'Update available';
+    } else if (migrationAvailable) {
+      statusText = 'Configuration migration available';
+    }
+
     return InstallCenterStatus(
       kind: updateAvailable
           ? InstallCenterStatusKind.updateAvailable
@@ -706,7 +737,7 @@ class InstallCenterService {
       updateAvailable: updateAvailable,
       installEnabled: !installed || updateAvailable,
       uninstallEnabled: installed,
-      statusText: updateAvailable ? 'Update available' : statusText,
+      statusText: statusText,
       installedVersion: installedVersion,
       latestVersion: latestVersion,
       latestError: latestError,
@@ -734,6 +765,39 @@ class InstallCenterService {
       installedVersion: installedVersion,
       latestVersion: latestVersion,
       updateAvailable: updateAvailable,
+    );
+  }
+
+  Future<_ScriptUpdateStatus> _checkCifsUpdate(
+    CifsInstalledState installed, {
+    required bool checkLatest,
+  }) async {
+    var updateAvailable =
+        installed.mountVersion.isEmpty || installed.umountVersion.isEmpty;
+    var error = '';
+
+    if (checkLatest) {
+      try {
+        final latestMountText = await _downloadText(CifsMountActions.cifsMountUrl);
+        final latestUmountText = await _downloadText(CifsMountActions.cifsUmountUrl);
+        final latestMountVersion = CifsMountActions.extractVersion(latestMountText);
+        final latestUmountVersion = CifsMountActions.extractVersion(latestUmountText);
+        if (latestMountVersion.isEmpty || latestUmountVersion.isEmpty) {
+          throw Exception('Could not detect the latest CIFS script versions.');
+        }
+        updateAvailable = updateAvailable ||
+            _compareVersions(installed.mountVersion, latestMountVersion) < 0 ||
+            _compareVersions(installed.umountVersion, latestUmountVersion) < 0;
+      } catch (e) {
+        error = e.toString();
+      }
+    }
+
+    return _ScriptUpdateStatus(
+      installedVersion: '',
+      latestVersion: '',
+      updateAvailable: updateAvailable,
+      error: error,
     );
   }
 

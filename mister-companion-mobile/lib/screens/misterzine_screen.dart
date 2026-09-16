@@ -30,11 +30,14 @@ class _MiSTerZineScreenState extends State<MiSTerZineScreen> {
   static const _sortAscendingPref = 'misterzine_sort_ascending';
 
   final MiSTerZineService _service = MiSTerZineService();
+  final ConnectionService _connectionService = ConnectionService.instance;
   final TextEditingController _search = TextEditingController();
+  StreamSubscription<void>? _connectionStateSubscription;
   List<Map<String, dynamic>> _entries = const [];
   List<Map<String, dynamic>> _visible = const [];
-  bool _loading = true;
+  bool _loading = false;
   bool _refreshing = false;
+  bool _initializing = false;
   String? _error;
   String _status = 'Loading MiSTerZine…';
   String _sortKey = 'updated';
@@ -47,21 +50,41 @@ class _MiSTerZineScreenState extends State<MiSTerZineScreen> {
   void initState() {
     super.initState();
     _search.addListener(_applyView);
-    unawaited(_initialize());
+    _connectionStateSubscription = _connectionService.stateChanges.listen((_) {
+      if (!mounted) return;
+      if (_connectionService.isConnected) {
+        unawaited(_initialize());
+      } else {
+        setState(() {
+          _entries = const [];
+          _visible = const [];
+          _loading = false;
+          _refreshing = false;
+          _error = null;
+          _status = '';
+        });
+      }
+    });
+    if (_connectionService.isConnected) unawaited(_initialize());
   }
 
   @override
   void dispose() {
+    _connectionStateSubscription?.cancel();
     _search.dispose();
     super.dispose();
   }
 
   Future<void> _initialize() async {
+    if (_initializing || !_connectionService.isConnected) return;
+    _initializing = true;
+    if (mounted) setState(() => _loading = true);
+    try {
     final prefs = await SharedPreferences.getInstance();
     final sortKey = prefs.getString(_sortKeyPref);
     final sortAscending = prefs.getBool(_sortAscendingPref);
     final cached = await _service.cachedCatalog();
-    if (!mounted) return;
+    if (!mounted || !_connectionService.isConnected) return;
     setState(() {
       if (sortKey != null && _sortOptions.containsKey(sortKey)) _sortKey = sortKey;
       if (sortAscending != null) _sortAscending = sortAscending;
@@ -73,10 +96,14 @@ class _MiSTerZineScreenState extends State<MiSTerZineScreen> {
     });
     _applyView();
     await _refresh(force: false, showSpinner: cached.isEmpty);
+    } finally {
+      _initializing = false;
+      if (mounted && !_refreshing) setState(() => _loading = false);
+    }
   }
 
   Future<void> _refresh({required bool force, bool showSpinner = true}) async {
-    if (_refreshing) return;
+    if (_refreshing || !_connectionService.isConnected) return;
     setState(() {
       _refreshing = true;
       if (showSpinner) _loading = true;
@@ -84,7 +111,7 @@ class _MiSTerZineScreenState extends State<MiSTerZineScreen> {
     });
     try {
       final result = await _service.refreshCatalog(force: force);
-      if (!mounted) return;
+      if (!mounted || !_connectionService.isConnected) return;
       final updated = (result.meta['updated'] ?? '').toString().trim();
       setState(() {
         _entries = result.entries;
@@ -92,10 +119,10 @@ class _MiSTerZineScreenState extends State<MiSTerZineScreen> {
       });
       _applyView();
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || !_connectionService.isConnected) return;
       setState(() => _error = e.toString());
     } finally {
-      if (mounted) setState(() {
+      if (mounted && _connectionService.isConnected) setState(() {
         _refreshing = false;
         _loading = false;
       });
@@ -225,6 +252,24 @@ class _MiSTerZineScreenState extends State<MiSTerZineScreen> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    if (!_connectionService.isConnected) {
+      return const Center(
+        child: Padding(
+          padding: EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.cable_rounded, size: 48),
+              SizedBox(height: 12),
+              Text(
+                'Connect to a MiSTer to show MiSTerZine',
+                textAlign: TextAlign.center,
+              ),
+            ],
+          ),
+        ),
+      );
+    }
     if (_loading && _entries.isEmpty) return const Center(child: CircularProgressIndicator());
     if (_error != null && _entries.isEmpty) {
       return Center(

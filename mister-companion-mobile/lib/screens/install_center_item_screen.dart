@@ -89,6 +89,12 @@ class _InstallCenterItemScreenState extends State<InstallCenterItemScreen> {
 
     final status = _status;
     final isUpdate = status?.updateAvailable == true;
+    if (widget.item.handler == 'cifs_mount' &&
+        isUpdate &&
+        status?.extra['cifs_migration_available'] == true &&
+        !await _migrateCifsConfiguration(beforeUpdate: true)) {
+      return;
+    }
     final labels = _installLabels(isUpdate: isUpdate, wallpaperVariant: wallpaperVariant);
 
     await _runTaskScreen(
@@ -115,6 +121,36 @@ class _InstallCenterItemScreenState extends State<InstallCenterItemScreen> {
         );
       },
     );
+  }
+
+  Future<bool> _migrateCifsConfiguration({bool beforeUpdate = false}) async {
+    final confirmed = await _confirm(
+      title: 'Migrate CIFS Configuration',
+      message:
+          'CIFS settings were found inside cifs_mount.sh, but cifs_mount.ini does not exist.\n\n'
+          'Migrate these settings to cifs_mount.ini now?'
+          '${beforeUpdate ? '\n\nThe scripts will only be updated after the migration succeeds.' : ''}',
+      actionLabel: 'Migrate',
+    );
+    if (!confirmed) return false;
+
+    try {
+      final migrated = await widget.installCenterService.migrateCifsConfiguration();
+      if (!mounted) return migrated;
+      if (!migrated) {
+        _showMessage('No embedded CIFS configuration was migrated.');
+        return false;
+      }
+      _changed = true;
+      await _refreshStatus();
+      if (!beforeUpdate) {
+        _showMessage('CIFS settings were saved to cifs_mount.ini.');
+      }
+      return true;
+    } catch (error) {
+      _showMessage('Could not migrate CIFS configuration: $error');
+      return false;
+    }
   }
 
   Future<void> _uninstall() async {
@@ -827,6 +863,12 @@ Replace it with main=MiSTer_Physical-CD?''',
         actions.add(ScriptAction(label: 'Uninstall', onPressed: disabled || status?.uninstallEnabled != true ? null : () => _uninstall()));
       } else if (handler == 'cifs_mount') {
         final configured = extra['configured'] == true;
+        if (extra['cifs_migration_available'] == true) {
+          actions.add(ScriptAction(
+            label: 'Migrate Configuration',
+            onPressed: disabled ? null : () => _migrateCifsConfiguration(),
+          ));
+        }
         actions.add(ScriptAction(label: configured ? 'Reconfigure' : 'Configure', onPressed: disabled || !installed ? null : () => _configureScript()));
         actions.add(ScriptAction(label: 'Mount', onPressed: disabled || !installed || !configured ? null : () => _runScriptAction('mount', title: 'Mount CIFS Share', runningLabel: 'Mounting CIFS share...', completedLabel: 'CIFS share mount command completed.')));
         actions.add(ScriptAction(label: 'Unmount', onPressed: disabled || !installed || !configured ? null : () => _runScriptAction('unmount', title: 'Unmount CIFS Share', runningLabel: 'Unmounting CIFS share...', completedLabel: 'CIFS share unmount command completed.')));
