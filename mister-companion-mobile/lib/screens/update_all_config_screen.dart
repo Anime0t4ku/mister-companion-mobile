@@ -1,3 +1,4 @@
+import '../services/update_all_source_definitions.dart';
 import 'dart:async';
 import 'dart:convert';
 
@@ -63,7 +64,7 @@ db_url = https://raw.githubusercontent.com/theypsilon/Update_All_MiSTer/db/updat
   bool _isRetroAccountBusy = false;
 
   bool _mainCoresEnabled = true;
-  String _mainSource = 'MiSTer-devel (Recommended)';
+  String _mainSource = 'MiSTer-devel (Stable Linux)';
 
   bool _jtcoresEnabled = true;
   bool _jtBetaCoresEnabled = false;
@@ -73,7 +74,8 @@ db_url = https://raw.githubusercontent.com/theypsilon/Update_All_MiSTer/db/updat
   bool _llapiEnabled = false;
   bool _unofficialDistributionEnabled = false;
   bool _ycBuildsEnabled = false;
-  bool _agg23Enabled = false;
+  String _coinOpReleases = 'Auto';
+  String _coinOpEffectiveRelease = 'Public';
   bool _altCoresEnabled = false;
   bool _dualRamEnabled = false;
   bool _misterFrontierEnabled = false;
@@ -90,6 +92,9 @@ db_url = https://raw.githubusercontent.com/theypsilon/Update_All_MiSTer/db/updat
   bool _threeSArmEnabled = false;
   bool _malditaCastillaEnabled = false;
   bool _nbloodEnabled = false;
+  bool _diabloEnabled = false,
+      _shmupDeckEnabled = false,
+      _cifsScriptsEnabled = false;
   String _misterFrontierSource = 'All Frontier Cores';
 
   bool _arcadeOrganizerEnabled = false;
@@ -122,6 +127,8 @@ db_url = https://raw.githubusercontent.com/theypsilon/Update_All_MiSTer/db/updat
   List<String> _manualsDbSelected = [];
   bool _artworkDbEnabled = false;
   List<String> _artworkDbSelected = [];
+  bool _screenshotDbEnabled = false, _titleScreenDbEnabled = false;
+  List<String> _screenshotDbSelected = [], _titleScreenDbSelected = [];
   List<UpdateAllExtraSource> _extraSources = [];
   String _extraSourcesUnmanagedText = '';
   static const String _extraSourcesPreference = 'update_all_extra_sources';
@@ -134,7 +141,8 @@ db_url = https://raw.githubusercontent.com/theypsilon/Update_All_MiSTer/db/updat
   Timer? _retroAccountPollTimer;
 
   static const List<String> _mainSourceOptions = [
-    'MiSTer-devel (Recommended)',
+    'MiSTer-devel (Stable Linux)',
+    'MiSTer-devel (Edge Linux)',
     'DB9 / SNAC8 forks with ENCC',
     'AitorGomez fork',
   ];
@@ -145,109 +153,11 @@ db_url = https://raw.githubusercontent.com/theypsilon/Update_All_MiSTer/db/updat
     'All Wallpapers',
   ];
 
-
-  static const Map<String, String> _misterFrontierFilters = {
-    'All Frontier Cores': '',
-    'PICO-8 only': 'pico-8',
-    'OpenBOR 4086 only': 'openbor-4086',
-    'OpenBOR 7533 only': 'openbor-7533',
-    'OpenBOR 4086 + 7533': 'openbor-4086 openbor-7533',
-    'PICO-8 + OpenBOR 4086': 'pico-8 openbor-4086',
-    'PICO-8 + OpenBOR 7533': 'pico-8 openbor-7533',
-  };
-
-  static const List<MapEntry<String, String>> _manualsDbSources = [
-    MapEntry('3do', '3DO'),
-    MapEntry('arcadia2001', 'Arcadia 2001'),
-    MapEntry('atari2600', 'Atari 2600'),
-    MapEntry('atari5200', 'Atari 5200'),
-    MapEntry('atari7800', 'Atari 7800'),
-    MapEntry('atarilynx', 'Atari Lynx'),
-    MapEntry('atarixegs', 'Atari XEGS'),
-    MapEntry('avision', 'Adventure Vision'),
-    MapEntry('ballyastrocade', 'Bally Astrocade'),
-    MapEntry('bbcbridge', 'BBC Bridge'),
-    MapEntry('cdi', 'CD-i'),
-    MapEntry('channelf', 'Channel F'),
-    MapEntry('colecovision', 'ColecoVision'),
-    MapEntry('creativision', 'CreatiVision'),
-    MapEntry('fds', 'Famicom Disk System'),
-    MapEntry('gameandwatch', 'Game & Watch'),
-    MapEntry('gameboy', 'Game Boy'),
-    MapEntry('gamegear', 'Game Gear'),
-    MapEntry('gba', 'Game Boy Advance'),
-    MapEntry('gbc', 'Game Boy Color'),
-    MapEntry('intellivision', 'Intellivision'),
-    MapEntry('jaguar', 'Jaguar'),
-    MapEntry('jaguarcd', 'Jaguar CD'),
-    MapEntry('lcdhandhelds', 'LCD Handhelds'),
-    MapEntry('megadrive', 'Mega Drive'),
-    MapEntry('n64', 'Nintendo 64'),
-    MapEntry('neogeoaes', 'Neo Geo AES'),
-    MapEntry('neogeocd', 'Neo Geo CD'),
-    MapEntry('nes', 'NES'),
-    MapEntry('ngp', 'Neo Geo Pocket'),
-    MapEntry('ngpc', 'Neo Geo Pocket Color'),
-    MapEntry('odyssey2', 'Odyssey 2'),
-    MapEntry('pokemonmini', 'Pokémon Mini'),
-    MapEntry('psx', 'PlayStation'),
-    MapEntry('pyuutajr', 'Pyuuta Jr.'),
-    MapEntry('sega32x', 'Sega 32X'),
-    MapEntry('segacd', 'Sega CD'),
-    MapEntry('segasaturn', 'Sega Saturn'),
-    MapEntry('segasg1000', 'SG-1000'),
-    MapEntry('sms', 'Master System'),
-    MapEntry('snes', 'SNES'),
-    MapEntry('supervision', 'Supervision'),
-    MapEntry('turbografx16', 'TurboGrafx-16'),
-    MapEntry('turbografxcd', 'TurboGrafx-CD'),
-    MapEntry('vc4000', 'VC 4000'),
-    MapEntry('vectrex', 'Vectrex'),
-    MapEntry('wonderswanc', 'WonderSwan Color'),
-  ];
-
-
-  static const List<({String id, String label, String url})> _artworkDbSources = [
-    (id: 'chipster6502/artworkdb-3do', label: '3DO', url: 'https://raw.githubusercontent.com/chipster6502/artworkdb-misc/db/3do_box2d.json.zip'),
-    (id: 'chipster6502/artworkdb-amigacd32', label: 'Amiga CD32', url: 'https://raw.githubusercontent.com/chipster6502/artworkdb-misc/db/amigacd32_box2d.json.zip'),
-    (id: 'chipster6502/artworkdb-arcade', label: 'Arcade', url: 'https://raw.githubusercontent.com/chipster6502/artworkdb-arcade/db/arcade_box2d.json.zip'),
-    (id: 'chipster6502/artworkdb-atari2600', label: 'Atari 2600', url: 'https://raw.githubusercontent.com/chipster6502/artworkdb-atari/db/atari2600_box2d.json.zip'),
-    (id: 'chipster6502/artworkdb-atari5200', label: 'Atari 5200', url: 'https://raw.githubusercontent.com/chipster6502/artworkdb-atari/db/atari5200_box2d.json.zip'),
-    (id: 'chipster6502/artworkdb-atari7800', label: 'Atari 7800', url: 'https://raw.githubusercontent.com/chipster6502/artworkdb-atari/db/atari7800_box2d.json.zip'),
-    (id: 'chipster6502/artworkdb-atarilynx', label: 'Atari Lynx', url: 'https://raw.githubusercontent.com/chipster6502/artworkdb-atari/db/atarilynx_box2d.json.zip'),
-    (id: 'chipster6502/artworkdb-cd-i', label: 'CD-i', url: 'https://raw.githubusercontent.com/chipster6502/artworkdb-misc/db/cd-i_box2d.json.zip'),
-    (id: 'chipster6502/artworkdb-coleco', label: 'Coleco', url: 'https://raw.githubusercontent.com/chipster6502/artworkdb-misc/db/coleco_box2d.json.zip'),
-    (id: 'chipster6502/artworkdb-fds', label: 'Famicom Disk System', url: 'https://raw.githubusercontent.com/chipster6502/artworkdb-nintendo-consoles/db/fds_box2d.json.zip'),
-    (id: 'chipster6502/artworkdb-gameboy', label: 'Game Boy', url: 'https://raw.githubusercontent.com/chipster6502/artworkdb-nintendo-handhelds/db/gameboy_box2d.json.zip'),
-    (id: 'chipster6502/artworkdb-gba', label: 'Game Boy Advance', url: 'https://raw.githubusercontent.com/chipster6502/artworkdb-nintendo-handhelds/db/gba_box2d.json.zip'),
-    (id: 'chipster6502/artworkdb-gbc', label: 'Game Boy Color', url: 'https://raw.githubusercontent.com/chipster6502/artworkdb-nintendo-handhelds/db/gbc_box2d.json.zip'),
-    (id: 'chipster6502/artworkdb-gamegear', label: 'Game Gear', url: 'https://raw.githubusercontent.com/chipster6502/artworkdb-sega/db/gamegear_box2d.json.zip'),
-    (id: 'chipster6502/artworkdb-genesis', label: 'Genesis', url: 'https://raw.githubusercontent.com/chipster6502/artworkdb-sega/db/genesis_box2d.json.zip'),
-    (id: 'chipster6502/artworkdb-intellivision', label: 'Intellivision', url: 'https://raw.githubusercontent.com/chipster6502/artworkdb-misc/db/intellivision_box2d.json.zip'),
-    (id: 'chipster6502/artworkdb-jaguar', label: 'Jaguar', url: 'https://raw.githubusercontent.com/chipster6502/artworkdb-atari/db/jaguar_box2d.json.zip'),
-    (id: 'chipster6502/artworkdb-megacd', label: 'Mega CD', url: 'https://raw.githubusercontent.com/chipster6502/artworkdb-sega/db/megacd_box2d.json.zip'),
-    (id: 'chipster6502/artworkdb-n64', label: 'Nintendo 64', url: 'https://raw.githubusercontent.com/chipster6502/artworkdb-nintendo-consoles/db/n64_box2d.json.zip'),
-    (id: 'chipster6502/artworkdb-neogeo', label: 'Neo Geo', url: 'https://raw.githubusercontent.com/chipster6502/artworkdb-snk/db/neogeo_box2d.json.zip'),
-    (id: 'chipster6502/artworkdb-neogeo-cd', label: 'Neo Geo CD', url: 'https://raw.githubusercontent.com/chipster6502/artworkdb-snk/db/neogeo-cd_box2d.json.zip'),
-    (id: 'chipster6502/artworkdb-neogeopocket', label: 'Neo Geo Pocket', url: 'https://raw.githubusercontent.com/chipster6502/artworkdb-snk/db/neogeopocket_box2d.json.zip'),
-    (id: 'chipster6502/artworkdb-neogeopocket-color', label: 'Neo Geo Pocket Color', url: 'https://raw.githubusercontent.com/chipster6502/artworkdb-snk/db/neogeopocket-color_box2d.json.zip'),
-    (id: 'chipster6502/artworkdb-nes', label: 'NES', url: 'https://raw.githubusercontent.com/chipster6502/artworkdb-nintendo-consoles/db/nes_box2d.json.zip'),
-    (id: 'chipster6502/artworkdb-odyssey2', label: 'Odyssey 2', url: 'https://raw.githubusercontent.com/chipster6502/artworkdb-misc/db/odyssey2_box2d.json.zip'),
-    (id: 'chipster6502/artworkdb-psx', label: 'PlayStation', url: 'https://raw.githubusercontent.com/chipster6502/artworkdb-sony/db/psx_box2d.json.zip'),
-    (id: 'chipster6502/artworkdb-satellaview', label: 'Satellaview', url: 'https://raw.githubusercontent.com/chipster6502/artworkdb-nintendo-consoles/db/satellaview_box2d.json.zip'),
-    (id: 'chipster6502/artworkdb-s32x', label: 'Sega 32X', url: 'https://raw.githubusercontent.com/chipster6502/artworkdb-sega/db/s32x_box2d.json.zip'),
-    (id: 'chipster6502/artworkdb-sg-1000', label: 'SG-1000', url: 'https://raw.githubusercontent.com/chipster6502/artworkdb-sega/db/sg-1000_box2d.json.zip'),
-    (id: 'chipster6502/artworkdb-sms', label: 'Master System', url: 'https://raw.githubusercontent.com/chipster6502/artworkdb-sega/db/sms_box2d.json.zip'),
-    (id: 'chipster6502/artworkdb-snes', label: 'SNES', url: 'https://raw.githubusercontent.com/chipster6502/artworkdb-nintendo-consoles/db/snes_box2d.json.zip'),
-    (id: 'chipster6502/artworkdb-saturn', label: 'Saturn', url: 'https://raw.githubusercontent.com/chipster6502/artworkdb-sega/db/saturn_box2d.json.zip'),
-    (id: 'chipster6502/artworkdb-supergrafx', label: 'SuperGrafx', url: 'https://raw.githubusercontent.com/chipster6502/artworkdb-nec/db/supergrafx_box2d.json.zip'),
-    (id: 'chipster6502/artworkdb-tgfx16', label: 'TurboGrafx-16', url: 'https://raw.githubusercontent.com/chipster6502/artworkdb-nec/db/tgfx16_box2d.json.zip'),
-    (id: 'chipster6502/artworkdb-tgfx16-cd', label: 'TurboGrafx-CD', url: 'https://raw.githubusercontent.com/chipster6502/artworkdb-nec/db/tgfx16-cd_box2d.json.zip'),
-    (id: 'chipster6502/artworkdb-vectrex', label: 'Vectrex', url: 'https://raw.githubusercontent.com/chipster6502/artworkdb-misc/db/vectrex_box2d.json.zip'),
-    (id: 'chipster6502/artworkdb-virtualboy', label: 'Virtual Boy', url: 'https://raw.githubusercontent.com/chipster6502/artworkdb-nintendo-consoles/db/virtualboy_box2d.json.zip'),
-    (id: 'chipster6502/artworkdb-wonderswan', label: 'WonderSwan', url: 'https://raw.githubusercontent.com/chipster6502/artworkdb-misc/db/wonderswan_box2d.json.zip'),
-    (id: 'chipster6502/artworkdb-wonderswancolor', label: 'WonderSwan Color', url: 'https://raw.githubusercontent.com/chipster6502/artworkdb-misc/db/wonderswancolor_box2d.json.zip'),
-  ];
+  static const _misterFrontierFilters = updateAllFrontierFilters;
+  static const _manualsDbSources = updateAllManualSources;
+  static const _artworkDbSources = updateAllBoxartSources;
+  static const _screenshotDbSources = updateAllScreenshotSources;
+  static const _titleScreenDbSources = updateAllTitleScreenSources;
 
   @override
   void initState() {
@@ -359,15 +269,17 @@ db_url = https://raw.githubusercontent.com/theypsilon/Update_All_MiSTer/db/updat
       }
       if (validHeader && databaseUrl.isNotEmpty) {
         final databaseId = header;
-        sources.add(UpdateAllExtraSource(
-          displayName: description.isEmpty
-              ? databaseId.substring(1, databaseId.length - 1)
-              : description,
-          databaseId: databaseId,
-          databaseUrl: databaseUrl,
-          iniBlock: current.join('\n').trimRight(),
-          enabled: true,
-        ));
+        sources.add(
+          UpdateAllExtraSource(
+            displayName: description.isEmpty
+                ? databaseId.substring(1, databaseId.length - 1)
+                : description,
+            databaseId: databaseId,
+            databaseUrl: databaseUrl,
+            iniBlock: current.join('\n').trimRight(),
+            enabled: true,
+          ),
+        );
       } else {
         unmanaged.addAll(current);
       }
@@ -418,11 +330,13 @@ db_url = https://raw.githubusercontent.com/theypsilon/Update_All_MiSTer/db/updat
       final urlIndex = lines.indexWhere(
         (line) => _lineKeyValue(line)?.key == 'db_url',
       );
-      lines.insert(urlIndex < 0 ? 1 : urlIndex + 1, 'description = ${source.displayName}');
+      lines.insert(
+        urlIndex < 0 ? 1 : urlIndex + 1,
+        'description = ${source.displayName}',
+      );
     }
     return lines.join('\n').trimRight();
   }
-
 
   String _sectionValueInText(String text, String section, String key) {
     final lines = LineSplitter.split(text).toList();
@@ -438,7 +352,10 @@ db_url = https://raw.githubusercontent.com/theypsilon/Update_All_MiSTer/db/updat
         continue;
       }
 
-      if (!capturing || trimmed.isEmpty || trimmed.startsWith('#') || trimmed.startsWith(';')) {
+      if (!capturing ||
+          trimmed.isEmpty ||
+          trimmed.startsWith('#') ||
+          trimmed.startsWith(';')) {
         continue;
       }
 
@@ -558,7 +475,9 @@ db_url = https://raw.githubusercontent.com/theypsilon/Update_All_MiSTer/db/updat
       lines.removeLast();
     }
 
-    final start = lines.indexWhere((line) => line.trim().toLowerCase() == '[mister]');
+    final start = lines.indexWhere(
+      (line) => line.trim().toLowerCase() == '[mister]',
+    );
     if (start == -1) {
       final patched = <String>[
         '[MiSTer]',
@@ -581,7 +500,9 @@ db_url = https://raw.githubusercontent.com/theypsilon/Update_All_MiSTer/db/updat
     final before = lines.sublist(0, start + 1);
     final sectionBody = lines.sublist(start + 1, end);
     final after = lines.sublist(end);
-    final cleanedBody = _stripZaparooFrontendEntriesFromSectionBody(sectionBody);
+    final cleanedBody = _stripZaparooFrontendEntriesFromSectionBody(
+      sectionBody,
+    );
 
     while (cleanedBody.isNotEmpty && cleanedBody.last.trim().isEmpty) {
       cleanedBody.removeLast();
@@ -608,7 +529,9 @@ db_url = https://raw.githubusercontent.com/theypsilon/Update_All_MiSTer/db/updat
       lines.removeLast();
     }
 
-    final start = lines.indexWhere((line) => line.trim().toLowerCase() == '[mister]');
+    final start = lines.indexWhere(
+      (line) => line.trim().toLowerCase() == '[mister]',
+    );
     if (start == -1) {
       final trimmed = lines.join('\n').trimRight();
       return trimmed.isEmpty ? '' : '$trimmed\n';
@@ -625,7 +548,9 @@ db_url = https://raw.githubusercontent.com/theypsilon/Update_All_MiSTer/db/updat
     final before = lines.sublist(0, start + 1);
     final sectionBody = lines.sublist(start + 1, end);
     final after = lines.sublist(end);
-    final cleanedBody = _stripZaparooFrontendEntriesFromSectionBody(sectionBody);
+    final cleanedBody = _stripZaparooFrontendEntriesFromSectionBody(
+      sectionBody,
+    );
 
     while (cleanedBody.isNotEmpty && cleanedBody.last.trim().isEmpty) {
       cleanedBody.removeLast();
@@ -724,20 +649,6 @@ db_url = https://raw.githubusercontent.com/theypsilon/Update_All_MiSTer/db/updat
         .where((source) => _sectionEnabledInText(text, source.id))
         .map((source) => source.id)
         .toList();
-  }
-
-  String _buildArtworkDbIni(List<String> selectedIds) {
-    final selected = selectedIds.toSet();
-    final lines = <String>[];
-
-    for (final source in _artworkDbSources) {
-      if (!selected.contains(source.id)) continue;
-      if (lines.isNotEmpty) lines.add('');
-      lines.add('[${source.id}]');
-      lines.add('db_url = ${source.url}');
-    }
-
-    return lines.isEmpty ? '' : '${lines.join('\n')}\n';
   }
 
   List<String> _removeSectionFromLines(List<String> lines, String section) {
@@ -849,15 +760,12 @@ db_url = https://raw.githubusercontent.com/theypsilon/Update_All_MiSTer/db/updat
       return;
     }
 
-    final launched = await launchUrl(
-      uri,
-      mode: LaunchMode.externalApplication,
-    );
+    final launched = await launchUrl(uri, mode: LaunchMode.externalApplication);
 
     if (!launched && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Could not open browser.')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Could not open browser.')));
     }
   }
 
@@ -874,14 +782,22 @@ db_url = https://raw.githubusercontent.com/theypsilon/Update_All_MiSTer/db/updat
       final biosText = await _readRemoteFile(_biosDownloaderPath);
       final manualsDbText = await _readRemoteFile(_manualsDbDownloaderPath);
       final artworkDbText = await _readRemoteFile(_artworkDbDownloaderPath);
-      final customSourcesText = await _readRemoteFile(_customSourcesDownloaderPath);
-      final arcadeOrganizerText = await _readRemoteFile(_arcadeOrganizerIniPath);
+      final customSourcesText = await _readRemoteFile(
+        _customSourcesDownloaderPath,
+      );
+      final arcadeOrganizerText = await _readRemoteFile(
+        _arcadeOrganizerIniPath,
+      );
       final misterIniText = await _readRemoteFile(_misterIniPath);
       final jsonText = await _readRemoteFile(_updateAllJsonPath);
 
-      final mergedIni = [mainText, arcadeText, biosText, manualsDbText, artworkDbText]
-          .where((part) => part.trim().isNotEmpty)
-          .join('\n');
+      final mergedIni = [
+        mainText,
+        arcadeText,
+        biosText,
+        manualsDbText,
+        artworkDbText,
+      ].where((part) => part.trim().isNotEmpty).join('\n');
 
       Map<String, dynamic> jsonData = {};
       if (jsonText.trim().isNotEmpty) {
@@ -902,8 +818,11 @@ db_url = https://raw.githubusercontent.com/theypsilon/Update_All_MiSTer/db/updat
           final decoded = json.decode(storedExtraSources);
           if (decoded is List) {
             for (final value in decoded.whereType<Map>()) {
-              final source = UpdateAllExtraSource.fromJson(Map<String, dynamic>.from(value));
-              if (source.databaseId.isEmpty || source.databaseUrl.isEmpty) continue;
+              final source = UpdateAllExtraSource.fromJson(
+                Map<String, dynamic>.from(value),
+              );
+              if (source.databaseId.isEmpty || source.databaseUrl.isEmpty)
+                continue;
               final disabled = source.copyWith(enabled: false);
               extraSources.add(disabled);
               extraSourcesById[source.databaseId.toLowerCase()] = disabled;
@@ -934,16 +853,13 @@ db_url = https://raw.githubusercontent.com/theypsilon/Update_All_MiSTer/db/updat
       setState(() {
         _extraSources = extraSources;
         _extraSourcesUnmanagedText = parsedCustomSources.$2;
-        _mainCoresEnabled =
-            _sectionEnabledInText(mergedIni, 'distribution_mister');
-        _mainSource = 'MiSTer-devel (Recommended)';
-        if (mergedIni.contains('aitorgomez.net/static/mistermain/db.json.zip')) {
-          _mainSource = 'AitorGomez fork';
-        } else if (mergedIni.contains(
-          'MiSTer-DB9/Distribution_MiSTer/main/dbencc.json.zip',
-        )) {
-          _mainSource = 'DB9 / SNAC8 forks with ENCC';
-        }
+        _mainCoresEnabled = _sectionEnabledInText(
+          mergedIni,
+          'distribution_mister',
+        );
+        _mainSource = updateAllMainSourceLabel(
+          _sectionValueInText(mergedIni, 'distribution_mister', 'db_url'),
+        );
 
         _jtcoresEnabled = _sectionEnabledInText(mergedIni, 'jtcores');
         _jtBetaCoresEnabled = jsonData['download_beta_cores'] == true;
@@ -952,18 +868,24 @@ db_url = https://raw.githubusercontent.com/theypsilon/Update_All_MiSTer/db/updat
           mergedIni,
           'Coin-OpCollection/Distribution-MiSTerFPGA',
         );
-        _arcadeOffsetEnabled =
-            _sectionEnabledInText(mergedIni, 'arcade_offset_folder');
+        _arcadeOffsetEnabled = _sectionEnabledInText(
+          mergedIni,
+          'arcade_offset_folder',
+        );
         _llapiEnabled = _sectionEnabledInText(mergedIni, 'llapi_folder');
         _unofficialDistributionEnabled = _sectionEnabledInText(
           mergedIni,
           'theypsilon_unofficial_distribution',
         );
-        _ycBuildsEnabled =
-            _sectionEnabledInText(mergedIni, 'MikeS11/YC_Builds-MiSTer');
-        _agg23Enabled = _sectionEnabledInText(mergedIni, 'agg23_db');
-        _altCoresEnabled =
-            _sectionEnabledInText(mergedIni, 'ajgowans/alt-cores');
+        _ycBuildsEnabled = _sectionEnabledInText(
+          mergedIni,
+          'MikeS11/YC_Builds-MiSTer',
+        );
+
+        _altCoresEnabled = _sectionEnabledInText(
+          mergedIni,
+          'ajgowans/alt-cores',
+        );
         _dualRamEnabled = _sectionEnabledInText(
           mergedIni,
           'TheJesusFish/Dual-Ram-Console-Cores',
@@ -976,30 +898,76 @@ db_url = https://raw.githubusercontent.com/theypsilon/Update_All_MiSTer/db/updat
           mergedIni,
           'theypsilon/RetroAchievementsDB_MiSTer',
         );
-        _physicalDiscEnabled =
-            _sectionEnabledInText(mergedIni, 'MultiDatabases/physical-disc');
-        _papriumMegaDriveEnabled =
-            _sectionEnabledInText(mergedIni, 'MultiDatabases/paprium');
-        _mms2GbCoreEnabled =
-            _sectionEnabledInText(mergedIni, 'MultiDatabases/mms2-gb');
-        _megaVgmDriveEnabled =
-            _sectionEnabledInText(mergedIni, 'MultiDatabases/megavgmdrive');
-        _dreamsterEnabled =
-            _sectionEnabledInText(mergedIni, 'MultiDatabases/dreamster');
-        _sonicManiaMisterEnabled =
-            _sectionEnabledInText(mergedIni, 'MultiDatabases/sonic-mania');
-        _misterDuke3dEnabled =
-            _sectionEnabledInText(mergedIni, 'MultiDatabases/duke3d');
-        _misterQuakeEnabled =
-            _sectionEnabledInText(mergedIni, 'MultiDatabases/mister-quake');
-        _solarusMisterEnabled =
-            _sectionEnabledInText(mergedIni, 'MultiDatabases/solarus');
-        _threeSArmEnabled =
-            _sectionEnabledInText(mergedIni, 'MultiDatabases/3s-arm');
-        _malditaCastillaEnabled =
-            _sectionEnabledInText(mergedIni, 'MultiDatabases/maldita-castilla');
-        _nbloodEnabled =
-            _sectionEnabledInText(mergedIni, 'MultiDatabases/nblood');
+        _physicalDiscEnabled = _sectionEnabledInText(
+          mergedIni,
+          'MultiDatabases/physical-disc',
+        );
+        _papriumMegaDriveEnabled = _sectionEnabledInText(
+          mergedIni,
+          'MultiDatabases/paprium',
+        );
+        _mms2GbCoreEnabled = _sectionEnabledInText(
+          mergedIni,
+          'MultiDatabases/mms2-gb',
+        );
+        _megaVgmDriveEnabled = _sectionEnabledInText(
+          mergedIni,
+          'MultiDatabases/megavgmdrive',
+        );
+        _dreamsterEnabled = _sectionEnabledInText(
+          mergedIni,
+          'MultiDatabases/dreamster',
+        );
+        _sonicManiaMisterEnabled = _sectionEnabledInText(
+          mergedIni,
+          'MultiDatabases/sonic-mania',
+        );
+        _misterDuke3dEnabled = _sectionEnabledInText(
+          mergedIni,
+          'MultiDatabases/duke3d',
+        );
+        _misterQuakeEnabled = _sectionEnabledInText(
+          mergedIni,
+          'MultiDatabases/mister-quake',
+        );
+        _solarusMisterEnabled = _sectionEnabledInText(
+          mergedIni,
+          'MultiDatabases/solarus',
+        );
+        _threeSArmEnabled = _sectionEnabledInText(
+          mergedIni,
+          'MultiDatabases/3s-arm',
+        );
+        _malditaCastillaEnabled = _sectionEnabledInText(
+          mergedIni,
+          'MultiDatabases/maldita-castilla',
+        );
+        _diabloEnabled = _sectionEnabledInText(
+          mergedIni,
+          'MultiDatabases/diablo',
+        );
+        _shmupDeckEnabled = _sectionEnabledInText(
+          mergedIni,
+          'MultiDatabases/shmup-deck',
+        );
+        _cifsScriptsEnabled = _sectionEnabledInText(
+          mergedIni,
+          'MultiDatabases/cifs-scripts',
+        );
+        _coinOpEffectiveRelease = updateAllCoinOpEffectiveRelease(
+          _sectionValueInText(
+            mergedIni,
+            'Coin-OpCollection/Distribution-MiSTerFPGA',
+            'filter',
+          ),
+        );
+        _coinOpReleases = jsonData['coin_op_collection_releases_auto'] != false
+            ? 'Auto'
+            : _coinOpEffectiveRelease;
+        _nbloodEnabled = _sectionEnabledInText(
+          mergedIni,
+          'MultiDatabases/nblood',
+        );
         _misterFrontierSource = 'All Frontier Cores';
         if (_misterFrontierEnabled) {
           final filter = _sectionValueInText(
@@ -1021,29 +989,43 @@ db_url = https://raw.githubusercontent.com/theypsilon/Update_All_MiSTer/db/updat
 
         _mrExtEnabled = _sectionEnabledInText(mergedIni, 'mrext/all');
         _samEnabled = _sectionEnabledInText(mergedIni, 'MiSTer_SAM_files');
-        _tty2OledEnabled =
-            _sectionEnabledInText(mergedIni, 'tty2oled_files');
-        _i2c2OledEnabled =
-            _sectionEnabledInText(mergedIni, 'i2c2oled_files');
-        _retroSpyEnabled =
-            _sectionEnabledInText(mergedIni, 'retrospy/retrospy-MiSTer');
-        _testSuite240pEnabled =
-            _sectionEnabledInText(mergedIni, 'ajgowans/240p');
-        _misterHifiEnabled =
-            _sectionEnabledInText(mergedIni, 'MultiDatabases/mister-hifi');
-        _misterFinEnabled =
-            _sectionEnabledInText(mergedIni, 'MultiDatabases/misterfin');
+        _tty2OledEnabled = _sectionEnabledInText(mergedIni, 'tty2oled_files');
+        _i2c2OledEnabled = _sectionEnabledInText(mergedIni, 'i2c2oled_files');
+        _retroSpyEnabled = _sectionEnabledInText(
+          mergedIni,
+          'retrospy/retrospy-MiSTer',
+        );
+        _testSuite240pEnabled = _sectionEnabledInText(
+          mergedIni,
+          'ajgowans/240p',
+        );
+        _misterHifiEnabled = _sectionEnabledInText(
+          mergedIni,
+          'MultiDatabases/mister-hifi',
+        );
+        _misterFinEnabled = _sectionEnabledInText(
+          mergedIni,
+          'MultiDatabases/misterfin',
+        );
         _degaussEnabled = _sectionEnabledInText(mergedIni, 'degauss');
-        _misterMonitorEnabled =
-            _sectionEnabledInText(mergedIni, 'chipster6502/MiSTer_monitor_DB');
-        _discToolsEnabled =
-            _sectionEnabledInText(mergedIni, 'MultiDatabases/disc-tools');
-        _misterDvdEnabled =
-            _sectionEnabledInText(mergedIni, 'MultiDatabases/mister-dvd');
+        _misterMonitorEnabled = _sectionEnabledInText(
+          mergedIni,
+          'chipster6502/MiSTer_monitor_DB',
+        );
+        _discToolsEnabled = _sectionEnabledInText(
+          mergedIni,
+          'MultiDatabases/disc-tools',
+        );
+        _misterDvdEnabled = _sectionEnabledInText(
+          mergedIni,
+          'MultiDatabases/mister-dvd',
+        );
 
         _biosDbEnabled = _sectionEnabledInText(mergedIni, 'bios_db');
-        _arcadeRomsDbEnabled =
-            _sectionEnabledInText(mergedIni, 'arcade_roms_db');
+        _arcadeRomsDbEnabled = _sectionEnabledInText(
+          mergedIni,
+          'arcade_roms_db',
+        );
         _uberyojiBootRomsEnabled = _sectionEnabledInText(
           mergedIni,
           'uberyoji_mister_boot_roms_mgl',
@@ -1052,16 +1034,25 @@ db_url = https://raw.githubusercontent.com/theypsilon/Update_All_MiSTer/db/updat
           mergedIni,
           'Dinierto/MiSTer-GBA-Borders',
         );
-        _anime0t4kuWallpapersEnabled =
-            _sectionEnabledInText(mergedIni, 'anime0t4ku_wallpapers');
-        _pcnChallengeWallpapersEnabled =
-            _sectionEnabledInText(mergedIni, 'pcn_challenge_wallpapers');
-        _anime0t4kuScriptsEnabled =
-            _sectionEnabledInText(mergedIni, 'anime0t4ku_mister_scripts');
-        _zaparooEnabled =
-            _sectionEnabledInText(mergedIni, 'ZaparooProject/Zaparoo_MiSTer');
-        _zaparooFrontendEnabled =
-            _misterIniTextHasZaparooFrontendEntry(misterIniText);
+        _anime0t4kuWallpapersEnabled = _sectionEnabledInText(
+          mergedIni,
+          'anime0t4ku_wallpapers',
+        );
+        _pcnChallengeWallpapersEnabled = _sectionEnabledInText(
+          mergedIni,
+          'pcn_challenge_wallpapers',
+        );
+        _anime0t4kuScriptsEnabled = _sectionEnabledInText(
+          mergedIni,
+          'anime0t4ku_mister_scripts',
+        );
+        _zaparooEnabled = _sectionEnabledInText(
+          mergedIni,
+          'ZaparooProject/Zaparoo_MiSTer',
+        );
+        _zaparooFrontendEnabled = _misterIniTextHasZaparooFrontendEntry(
+          misterIniText,
+        );
         _rannySniceWallpapersEnabled = _sectionEnabledInText(
           mergedIni,
           'Ranny-Snice/Ranny-Snice-Wallpapers',
@@ -1078,6 +1069,16 @@ db_url = https://raw.githubusercontent.com/theypsilon/Update_All_MiSTer/db/updat
         _manualsDbEnabled = _manualsDbSelected.isNotEmpty;
         _artworkDbSelected = _parseArtworkDbSelected(artworkDbText);
         _artworkDbEnabled = _artworkDbSelected.isNotEmpty;
+        _screenshotDbSelected = _screenshotDbSources
+            .where((s) => _sectionEnabledInText(artworkDbText, s.id))
+            .map((s) => s.id)
+            .toList();
+        _screenshotDbEnabled = _screenshotDbSelected.isNotEmpty;
+        _titleScreenDbSelected = _titleScreenDbSources
+            .where((s) => _sectionEnabledInText(artworkDbText, s.id))
+            .map((s) => s.id)
+            .toList();
+        _titleScreenDbEnabled = _titleScreenDbSelected.isNotEmpty;
 
         _retroAccountLoggedIn = retroStatus.loggedIn;
         _retroAccountDeviceId = retroStatus.deviceId;
@@ -1096,17 +1097,7 @@ db_url = https://raw.githubusercontent.com/theypsilon/Update_All_MiSTer/db/updat
     }
   }
 
-  String _mainSourceDbUrl() {
-    switch (_mainSource) {
-      case 'AitorGomez fork':
-        return 'https://www.aitorgomez.net/static/mistermain/db.json.zip';
-      case 'DB9 / SNAC8 forks with ENCC':
-        return 'https://raw.githubusercontent.com/MiSTer-DB9/Distribution_MiSTer/main/dbencc.json.zip';
-      case 'MiSTer-devel (Recommended)':
-      default:
-        return 'https://raw.githubusercontent.com/MiSTer-devel/Distribution_MiSTer/main/db.json.zip';
-    }
-  }
+  String _mainSourceDbUrl() => updateAllMainSources[_mainSource]!;
 
   Future<void> _startRetroAccountLogin() async {
     if (_isBusy) return;
@@ -1138,9 +1129,9 @@ db_url = https://raw.githubusercontent.com/theypsilon/Update_All_MiSTer/db/updat
         _isRetroAccountBusy = false;
       });
 
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('RetroAccount login failed: $e')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('RetroAccount login failed: $e')));
     }
   }
 
@@ -1303,6 +1294,7 @@ db_url = https://raw.githubusercontent.com/theypsilon/Update_All_MiSTer/db/updat
         }
       }
 
+      jsonData['coin_op_collection_releases_auto'] = _coinOpReleases == 'Auto';
       jsonData['download_beta_cores'] = _jtBetaCoresEnabled;
       jsonData['introduced_arcade_names_txt'] = _arcadeOrganizerEnabled;
 
@@ -1355,40 +1347,31 @@ db_url = https://raw.githubusercontent.com/theypsilon/Update_All_MiSTer/db/updat
         }
       }
 
-      setMainSection(
-        'distribution_mister',
-        _mainCoresEnabled,
-        ['db_url = ${_mainSourceDbUrl()}'],
-      );
-      setMainSection(
-        'jtcores',
-        _jtcoresEnabled,
-        [
-          'db_url = https://raw.githubusercontent.com/jotego/jtcores_mister/main/jtbindb.json.zip',
-          'filter = [MiSTer]',
-        ],
-      );
+      setMainSection('distribution_mister', _mainCoresEnabled, [
+        'db_url = ${_mainSourceDbUrl()}',
+      ]);
+      setMainSection('jtcores', _jtcoresEnabled, [
+        'db_url = https://raw.githubusercontent.com/jotego/jtcores_mister/main/jtbindb.json.zip',
+        'filter = [MiSTer]',
+      ]);
       setMainSection(
         'Coin-OpCollection/Distribution-MiSTerFPGA',
         _coinOpCollectionEnabled,
         [
           'db_url = https://raw.githubusercontent.com/Coin-OpCollection/Distribution-MiSTerFPGA/db/db.json.zip',
+          if (updateAllCoinOpFilter(
+            _coinOpReleases,
+            _coinOpEffectiveRelease,
+          ).isNotEmpty)
+            'filter = ${updateAllCoinOpFilter(_coinOpReleases, _coinOpEffectiveRelease)}',
         ],
       );
-      setMainSection(
-        'arcade_offset_folder',
-        _arcadeOffsetEnabled,
-        [
-          'db_url = https://raw.githubusercontent.com/Toryalai1/Arcade_Offset/db/arcadeoffsetdb.json.zip',
-        ],
-      );
-      setMainSection(
-        'llapi_folder',
-        _llapiEnabled,
-        [
-          'db_url = https://raw.githubusercontent.com/MiSTer-LLAPI/LLAPI_folder_MiSTer/main/llapidb.json.zip',
-        ],
-      );
+      setMainSection('arcade_offset_folder', _arcadeOffsetEnabled, [
+        'db_url = https://raw.githubusercontent.com/Toryalai1/Arcade_Offset/db/arcadeoffsetdb.json.zip',
+      ]);
+      setMainSection('llapi_folder', _llapiEnabled, [
+        'db_url = https://raw.githubusercontent.com/MiSTer-LLAPI/LLAPI_folder_MiSTer/main/llapidb.json.zip',
+      ]);
       setMainSection(
         'theypsilon_unofficial_distribution',
         _unofficialDistributionEnabled,
@@ -1396,127 +1379,66 @@ db_url = https://raw.githubusercontent.com/theypsilon/Update_All_MiSTer/db/updat
           'db_url = https://raw.githubusercontent.com/theypsilon/Distribution_Unofficial_MiSTer/main/unofficialdb.json.zip',
         ],
       );
-      setMainSection(
-        'MikeS11/YC_Builds-MiSTer',
-        _ycBuildsEnabled,
-        [
-          'db_url = https://raw.githubusercontent.com/MikeS11/YC_Builds-MiSTer/db/db.json.zip',
-        ],
-      );
-      setMainSection(
-        'agg23_db',
-        _agg23Enabled,
-        [
-          'db_url = https://raw.githubusercontent.com/agg23/mister-repository/db/manifest.json',
-        ],
-      );
-      setMainSection(
-        'ajgowans/alt-cores',
-        _altCoresEnabled,
-        [
-          'db_url = https://raw.githubusercontent.com/ajgowans/alt-cores/db/db.json.zip',
-        ],
-      );
-      setMainSection(
-        'TheJesusFish/Dual-Ram-Console-Cores',
-        _dualRamEnabled,
-        [
-          'db_url = https://raw.githubusercontent.com/TheJesusFish/Dual-Ram-Console-Cores/db/db.json.zip',
-        ],
-      );
-      setMainSection(
-        'MultiDatabases/physical-disc',
-        _physicalDiscEnabled,
-        [
-          'db_url = https://raw.githubusercontent.com/theypsilon/MultiDatabases_MiSTer/db/physical-disc/db.json',
-        ],
-      );
-      setMainSection(
-        'MultiDatabases/paprium',
-        _papriumMegaDriveEnabled,
-        [
-          'db_url = https://raw.githubusercontent.com/theypsilon/MultiDatabases_MiSTer/db/paprium/db.json',
-        ],
-      );
-      setMainSection(
-        'MultiDatabases/mms2-gb',
-        _mms2GbCoreEnabled,
-        [
-          'db_url = https://raw.githubusercontent.com/theypsilon/MultiDatabases_MiSTer/db/mms2-gb/db.json',
-        ],
-      );
-      setMainSection(
-        'MultiDatabases/megavgmdrive',
-        _megaVgmDriveEnabled,
-        [
-          'db_url = https://raw.githubusercontent.com/theypsilon/MultiDatabases_MiSTer/db/megavgmdrive/db.json',
-        ],
-      );
-      setMainSection(
-        'MultiDatabases/dreamster',
-        _dreamsterEnabled,
-        [
-          'db_url = https://raw.githubusercontent.com/theypsilon/MultiDatabases_MiSTer/db/dreamster/db.json',
-        ],
-      );
-      setMainSection(
-        'MultiDatabases/sonic-mania',
-        _sonicManiaMisterEnabled,
-        [
-          'db_url = https://raw.githubusercontent.com/theypsilon/MultiDatabases_MiSTer/db/sonic-mania/db.json',
-        ],
-      );
-      setMainSection(
-        'MultiDatabases/duke3d',
-        _misterDuke3dEnabled,
-        [
-          'db_url = https://raw.githubusercontent.com/theypsilon/MultiDatabases_MiSTer/db/duke3d/db.json',
-        ],
-      );
-      setMainSection(
-        'MultiDatabases/mister-quake',
-        _misterQuakeEnabled,
-        [
-          'db_url = https://raw.githubusercontent.com/theypsilon/MultiDatabases_MiSTer/db/mister-quake/db.json',
-        ],
-      );
-      setMainSection(
-        'MultiDatabases/solarus',
-        _solarusMisterEnabled,
-        [
-          'db_url = https://raw.githubusercontent.com/theypsilon/MultiDatabases_MiSTer/db/solarus/db.json',
-        ],
-      );
-      setMainSection(
-        'MultiDatabases/3s-arm',
-        _threeSArmEnabled,
-        [
-          'db_url = https://raw.githubusercontent.com/theypsilon/MultiDatabases_MiSTer/db/3s-arm/db.json',
-        ],
-      );
-      setMainSection(
-        'MultiDatabases/maldita-castilla',
-        _malditaCastillaEnabled,
-        [
-          'db_url = https://raw.githubusercontent.com/theypsilon/MultiDatabases_MiSTer/db/maldita-castilla/db.json',
-        ],
-      );
-      setMainSection(
-        'MultiDatabases/nblood',
-        _nbloodEnabled,
-        [
-          'db_url = https://raw.githubusercontent.com/theypsilon/MultiDatabases_MiSTer/db/nblood/db.json',
-        ],
-      );
-      setMainSection(
-        'MiSTerOrganize/MiSTer_Frontier',
-        _misterFrontierEnabled,
-        [
-          'db_url = https://raw.githubusercontent.com/MiSTerOrganize/MiSTer_Frontier/db/db.json.zip',
-          if ((_misterFrontierFilters[_misterFrontierSource] ?? '').isNotEmpty)
-            'filter = ${_misterFrontierFilters[_misterFrontierSource]}',
-        ],
-      );
+      setMainSection('MikeS11/YC_Builds-MiSTer', _ycBuildsEnabled, [
+        'db_url = https://raw.githubusercontent.com/MikeS11/YC_Builds-MiSTer/db/db.json.zip',
+      ]);
+      mainLines = _removeSectionFromLines(mainLines, 'agg23_db');
+      setMainSection('ajgowans/alt-cores', _altCoresEnabled, [
+        'db_url = https://raw.githubusercontent.com/ajgowans/alt-cores/db/db.json.zip',
+      ]);
+      setMainSection('TheJesusFish/Dual-Ram-Console-Cores', _dualRamEnabled, [
+        'db_url = https://raw.githubusercontent.com/TheJesusFish/Dual-Ram-Console-Cores/db/db.json.zip',
+      ]);
+      setMainSection('MultiDatabases/physical-disc', _physicalDiscEnabled, [
+        'db_url = https://raw.githubusercontent.com/theypsilon/MultiDatabases_MiSTer/db/physical-disc/db.json',
+      ]);
+      setMainSection('MultiDatabases/paprium', _papriumMegaDriveEnabled, [
+        'db_url = https://raw.githubusercontent.com/theypsilon/MultiDatabases_MiSTer/db/paprium/db.json',
+      ]);
+      setMainSection('MultiDatabases/mms2-gb', _mms2GbCoreEnabled, [
+        'db_url = https://raw.githubusercontent.com/theypsilon/MultiDatabases_MiSTer/db/mms2-gb/db.json',
+      ]);
+      setMainSection('MultiDatabases/megavgmdrive', _megaVgmDriveEnabled, [
+        'db_url = https://raw.githubusercontent.com/theypsilon/MultiDatabases_MiSTer/db/megavgmdrive/db.json',
+      ]);
+      setMainSection('MultiDatabases/dreamster', _dreamsterEnabled, [
+        'db_url = https://raw.githubusercontent.com/theypsilon/MultiDatabases_MiSTer/db/dreamster/db.json',
+      ]);
+      setMainSection('MultiDatabases/sonic-mania', _sonicManiaMisterEnabled, [
+        'db_url = https://raw.githubusercontent.com/theypsilon/MultiDatabases_MiSTer/db/sonic-mania/db.json',
+      ]);
+      setMainSection('MultiDatabases/duke3d', _misterDuke3dEnabled, [
+        'db_url = https://raw.githubusercontent.com/theypsilon/MultiDatabases_MiSTer/db/duke3d/db.json',
+      ]);
+      setMainSection('MultiDatabases/mister-quake', _misterQuakeEnabled, [
+        'db_url = https://raw.githubusercontent.com/theypsilon/MultiDatabases_MiSTer/db/mister-quake/db.json',
+      ]);
+      setMainSection('MultiDatabases/solarus', _solarusMisterEnabled, [
+        'db_url = https://raw.githubusercontent.com/theypsilon/MultiDatabases_MiSTer/db/solarus/db.json',
+      ]);
+      setMainSection('MultiDatabases/3s-arm', _threeSArmEnabled, [
+        'db_url = https://raw.githubusercontent.com/theypsilon/MultiDatabases_MiSTer/db/3s-arm/db.json',
+      ]);
+      setMainSection('MultiDatabases/maldita-castilla', _malditaCastillaEnabled, [
+        'db_url = https://raw.githubusercontent.com/theypsilon/MultiDatabases_MiSTer/db/maldita-castilla/db.json',
+      ]);
+      for (final entry in [
+        ('MultiDatabases/diablo', _diabloEnabled),
+        ('MultiDatabases/shmup-deck', _shmupDeckEnabled),
+        ('MultiDatabases/cifs-scripts', _cifsScriptsEnabled),
+      ]) {
+        setMainSection(entry.$1, entry.$2, [
+          'db_url = ${updateAllAdditionalDatabases[entry.$1]}',
+        ]);
+      }
+      setMainSection('MultiDatabases/nblood', _nbloodEnabled, [
+        'db_url = https://raw.githubusercontent.com/theypsilon/MultiDatabases_MiSTer/db/nblood/db.json',
+      ]);
+      setMainSection('MiSTerOrganize/MiSTer_Frontier', _misterFrontierEnabled, [
+        'db_url = https://raw.githubusercontent.com/MiSTerOrganize/MiSTer_Frontier/db/db.json.zip',
+        if ((_misterFrontierFilters[_misterFrontierSource] ?? '').isNotEmpty)
+          'filter = ${_misterFrontierFilters[_misterFrontierSource]}',
+      ]);
       setMainSection(
         'theypsilon/RetroAchievementsDB_MiSTer',
         _retroAchievementCoresEnabled,
@@ -1525,132 +1447,60 @@ db_url = https://raw.githubusercontent.com/theypsilon/Update_All_MiSTer/db/updat
         ],
       );
 
-      setMainSection(
-        'mrext/all',
-        _mrExtEnabled,
-        [
-          'db_url = https://raw.githubusercontent.com/wizzomafizzo/mrext/main/releases/all.json',
-        ],
-      );
-      setMainSection(
-        'MiSTer_SAM_files',
-        _samEnabled,
-        [
-          'db_url = https://raw.githubusercontent.com/mrchrisster/MiSTer_SAM/db/db.json.zip',
-        ],
-      );
-      setMainSection(
-        'tty2oled_files',
-        _tty2OledEnabled,
-        [
-          'db_url = https://raw.githubusercontent.com/venice1200/MiSTer_tty2oled/main/tty2oleddb.json',
-        ],
-      );
-      setMainSection(
-        'i2c2oled_files',
-        _i2c2OledEnabled,
-        [
-          'db_url = https://raw.githubusercontent.com/venice1200/MiSTer_i2c2oled/main/i2c2oleddb.json',
-        ],
-      );
-      setMainSection(
-        'retrospy/retrospy-MiSTer',
-        _retroSpyEnabled,
-        [
-          'db_url = https://raw.githubusercontent.com/retrospy/retrospy-MiSTer/db/db.json.zip',
-        ],
-      );
-      setMainSection(
-        'uberyoji_mister_boot_roms_mgl',
-        _uberyojiBootRomsEnabled,
-        [
-          'db_url = https://raw.githubusercontent.com/uberyoji/mister-boot-roms/main/db/uberyoji_mister_boot_roms_mgl.json',
-        ],
-      );
-      setMainSection(
-        'Dinierto/MiSTer-GBA-Borders',
-        _gbaBordersEnabled,
-        [
-          'db_url = https://raw.githubusercontent.com/Dinierto/MiSTer-GBA-Borders/db/db.json.zip',
-        ],
-      );
-      setMainSection(
-        'anime0t4ku_wallpapers',
-        _anime0t4kuWallpapersEnabled,
-        [
-          'db_url = https://raw.githubusercontent.com/Anime0t4ku/MiSTerWallpapers/db/db/0t4kuwallpapers.json.zip',
-        ],
-      );
-      setMainSection(
-        'pcn_challenge_wallpapers',
-        _pcnChallengeWallpapersEnabled,
-        [
-          'db_url = https://raw.githubusercontent.com/Anime0t4ku/MiSTerWallpapers/db/db/pcnchallenge.json.zip',
-        ],
-      );
-      setMainSection(
-        'anime0t4ku_mister_scripts',
-        _anime0t4kuScriptsEnabled,
-        [
-          'db_url = https://raw.githubusercontent.com/Anime0t4ku/0t4ku-mister-scripts/db/db/scripts.json.zip',
-        ],
-      );
-      setMainSection(
-        'ZaparooProject/Zaparoo_MiSTer',
-        _zaparooEnabled,
-        [
-          'db_url = https://raw.githubusercontent.com/ZaparooProject/Zaparoo_MiSTer/db/db.json.zip',
-        ],
-      );
-      setMainSection(
-        'ajgowans/240p',
-        _testSuite240pEnabled,
-        [
-          'db_url = https://raw.githubusercontent.com/ajgowans/240p/db/db.json.zip',
-        ],
-      );
-      setMainSection(
-        'MultiDatabases/mister-hifi',
-        _misterHifiEnabled,
-        [
-          'db_url = https://raw.githubusercontent.com/theypsilon/MultiDatabases_MiSTer/db/mister-hifi/db.json',
-        ],
-      );
-      setMainSection(
-        'MultiDatabases/misterfin',
-        _misterFinEnabled,
-        [
-          'db_url = https://raw.githubusercontent.com/theypsilon/MultiDatabases_MiSTer/db/misterfin/db.json.zip',
-        ],
-      );
-      setMainSection(
-        'degauss',
-        _degaussEnabled,
-        [
-          'db_url = https://github.com/giancarloerra/Degauss/releases/latest/download/degauss.json.zip',
-        ],
-      );
-      setMainSection(
-        'chipster6502/MiSTer_monitor_DB',
-        _misterMonitorEnabled,
-        [
-          'db_url = https://raw.githubusercontent.com/chipster6502/MiSTer_monitor_DB/db/db.json.zip',
-        ],
-      );
-      setMainSection(
-        'MultiDatabases/disc-tools',
-        _discToolsEnabled,
-        [
-          'db_url = https://raw.githubusercontent.com/theypsilon/MultiDatabases_MiSTer/db/disc-tools/db.json',
-        ],
-      );
-      setMainSection(
-        'MultiDatabases/mister-dvd',
-        _misterDvdEnabled,
-        [
-          'db_url = https://raw.githubusercontent.com/theypsilon/MultiDatabases_MiSTer/db/mister-dvd/db.json',
-        ],
-      );
+      setMainSection('mrext/all', _mrExtEnabled, [
+        'db_url = https://raw.githubusercontent.com/wizzomafizzo/mrext/main/releases/all.json',
+      ]);
+      setMainSection('MiSTer_SAM_files', _samEnabled, [
+        'db_url = https://raw.githubusercontent.com/mrchrisster/MiSTer_SAM/db/db.json.zip',
+      ]);
+      setMainSection('tty2oled_files', _tty2OledEnabled, [
+        'db_url = https://raw.githubusercontent.com/venice1200/MiSTer_tty2oled/main/tty2oleddb.json',
+      ]);
+      setMainSection('i2c2oled_files', _i2c2OledEnabled, [
+        'db_url = https://raw.githubusercontent.com/venice1200/MiSTer_i2c2oled/main/i2c2oleddb.json',
+      ]);
+      setMainSection('retrospy/retrospy-MiSTer', _retroSpyEnabled, [
+        'db_url = https://raw.githubusercontent.com/retrospy/retrospy-MiSTer/db/db.json.zip',
+      ]);
+      setMainSection('uberyoji_mister_boot_roms_mgl', _uberyojiBootRomsEnabled, [
+        'db_url = https://raw.githubusercontent.com/uberyoji/mister-boot-roms/main/db/uberyoji_mister_boot_roms_mgl.json',
+      ]);
+      setMainSection('Dinierto/MiSTer-GBA-Borders', _gbaBordersEnabled, [
+        'db_url = https://raw.githubusercontent.com/Dinierto/MiSTer-GBA-Borders/db/db.json.zip',
+      ]);
+      setMainSection('anime0t4ku_wallpapers', _anime0t4kuWallpapersEnabled, [
+        'db_url = https://raw.githubusercontent.com/Anime0t4ku/MiSTerWallpapers/db/db/0t4kuwallpapers.json.zip',
+      ]);
+      setMainSection('pcn_challenge_wallpapers', _pcnChallengeWallpapersEnabled, [
+        'db_url = https://raw.githubusercontent.com/Anime0t4ku/MiSTerWallpapers/db/db/pcnchallenge.json.zip',
+      ]);
+      setMainSection('anime0t4ku_mister_scripts', _anime0t4kuScriptsEnabled, [
+        'db_url = https://raw.githubusercontent.com/Anime0t4ku/0t4ku-mister-scripts/db/db/scripts.json.zip',
+      ]);
+      setMainSection('ZaparooProject/Zaparoo_MiSTer', _zaparooEnabled, [
+        'db_url = https://raw.githubusercontent.com/ZaparooProject/Zaparoo_MiSTer/db/db.json.zip',
+      ]);
+      setMainSection('ajgowans/240p', _testSuite240pEnabled, [
+        'db_url = https://raw.githubusercontent.com/ajgowans/240p/db/db.json.zip',
+      ]);
+      setMainSection('MultiDatabases/mister-hifi', _misterHifiEnabled, [
+        'db_url = https://raw.githubusercontent.com/theypsilon/MultiDatabases_MiSTer/db/mister-hifi/db.json',
+      ]);
+      setMainSection('MultiDatabases/misterfin', _misterFinEnabled, [
+        'db_url = https://raw.githubusercontent.com/theypsilon/MultiDatabases_MiSTer/db/misterfin/db.json.zip',
+      ]);
+      setMainSection('degauss', _degaussEnabled, [
+        'db_url = https://github.com/giancarloerra/Degauss/releases/latest/download/degauss.json.zip',
+      ]);
+      setMainSection('chipster6502/MiSTer_monitor_DB', _misterMonitorEnabled, [
+        'db_url = https://raw.githubusercontent.com/chipster6502/MiSTer_monitor_DB/db/db.json.zip',
+      ]);
+      setMainSection('MultiDatabases/disc-tools', _discToolsEnabled, [
+        'db_url = https://raw.githubusercontent.com/theypsilon/MultiDatabases_MiSTer/db/disc-tools/db.json',
+      ]);
+      setMainSection('MultiDatabases/mister-dvd', _misterDvdEnabled, [
+        'db_url = https://raw.githubusercontent.com/theypsilon/MultiDatabases_MiSTer/db/mister-dvd/db.json',
+      ]);
       setMainSection(
         'Ranny-Snice/Ranny-Snice-Wallpapers',
         _rannySniceWallpapersEnabled,
@@ -1660,30 +1510,22 @@ db_url = https://raw.githubusercontent.com/theypsilon/Update_All_MiSTer/db/updat
                 'filter = ar16-9',
               ]
             : _rannySniceMode == '4:3 Wallpapers'
-                ? [
-                    'db_url = https://raw.githubusercontent.com/Ranny-Snice/Ranny-Snice-Wallpapers/db/db.json.zip',
-                    'filter = ar4-3',
-                  ]
-                : [
-                    'db_url = https://raw.githubusercontent.com/Ranny-Snice/Ranny-Snice-Wallpapers/db/db.json.zip',
-                    'filter = all',
-                  ],
+            ? [
+                'db_url = https://raw.githubusercontent.com/Ranny-Snice/Ranny-Snice-Wallpapers/db/db.json.zip',
+                'filter = ar4-3',
+              ]
+            : [
+                'db_url = https://raw.githubusercontent.com/Ranny-Snice/Ranny-Snice-Wallpapers/db/db.json.zip',
+                'filter = all',
+              ],
       );
 
-      setArcadeSection(
-        'arcade_roms_db',
-        _arcadeRomsDbEnabled,
-        [
-          'db_url = https://raw.githubusercontent.com/zakk4223/ArcadeROMsDB_MiSTer/db/arcade_roms_db.json.zip',
-        ],
-      );
-      setBiosSection(
-        'bios_db',
-        _biosDbEnabled,
-        [
-          'db_url = https://raw.githubusercontent.com/ajgowans/BiosDB_MiSTer/db/bios_db.json.zip',
-        ],
-      );
+      setArcadeSection('arcade_roms_db', _arcadeRomsDbEnabled, [
+        'db_url = https://raw.githubusercontent.com/zakk4223/ArcadeROMsDB_MiSTer/db/arcade_roms_db.json.zip',
+      ]);
+      setBiosSection('bios_db', _biosDbEnabled, [
+        'db_url = https://raw.githubusercontent.com/ajgowans/BiosDB_MiSTer/db/bios_db.json.zip',
+      ]);
 
       final normalizedMain = _normalizeIniText(mainLines.join('\n'));
       final normalizedArcade = _normalizeIniText(arcadeLines.join('\n'));
@@ -1695,13 +1537,20 @@ db_url = https://raw.githubusercontent.com/theypsilon/Update_All_MiSTer/db/updat
                   : _manualsDbSelected,
             )
           : '';
-      final normalizedArtworkDb = _artworkDbEnabled
-          ? _buildArtworkDbIni(
-              _artworkDbSelected.isEmpty
-                  ? _artworkDbSources.map((source) => source.id).toList()
-                  : _artworkDbSelected,
-            )
-          : '';
+      final normalizedArtworkDb = buildUpdateAllArtworkIni([
+        if (_artworkDbEnabled)
+          ...(_artworkDbSelected.isEmpty
+              ? _artworkDbSources.map((s) => s.id)
+              : _artworkDbSelected),
+        if (_screenshotDbEnabled)
+          ...(_screenshotDbSelected.isEmpty
+              ? _screenshotDbSources.map((s) => s.id)
+              : _screenshotDbSelected),
+        if (_titleScreenDbEnabled)
+          ...(_titleScreenDbSelected.isEmpty
+              ? _titleScreenDbSources.map((s) => s.id)
+              : _titleScreenDbSelected),
+      ]);
 
       await _writeRemoteFile(_mainDownloaderPath, normalizedMain);
       // Source definitions are persisted immediately from the Extra Sources
@@ -1788,7 +1637,7 @@ db_url = https://raw.githubusercontent.com/theypsilon/Update_All_MiSTer/db/updat
         return StatefulBuilder(
           builder: (context, setDialogState) {
             return AlertDialog(
-              title: const Text("Game Artwork DB's"),
+              title: const Text("Game Boxart DBs"),
               content: SizedBox(
                 width: double.maxFinite,
                 child: Column(
@@ -1801,7 +1650,9 @@ db_url = https://raw.githubusercontent.com/theypsilon/Update_All_MiSTer/db/updat
                             setDialogState(() {
                               selected
                                 ..clear()
-                                ..addAll(_artworkDbSources.map((source) => source.id));
+                                ..addAll(
+                                  _artworkDbSources.map((source) => source.id),
+                                );
                             });
                           },
                           child: const Text('Select All'),
@@ -1858,6 +1709,194 @@ db_url = https://raw.githubusercontent.com/theypsilon/Update_All_MiSTer/db/updat
     setState(() {
       _artworkDbSelected = result;
       _artworkDbEnabled = result.isNotEmpty;
+    });
+  }
+
+  String _screenshotDbSubtitle() {
+    if (!_screenshotDbEnabled) return 'Disabled';
+    final count = _screenshotDbSelected.isEmpty
+        ? _screenshotDbSources.length
+        : _screenshotDbSelected.length;
+    return '$count of ${_screenshotDbSources.length} selected';
+  }
+
+  Future<void> _configureScreenshotDb() async {
+    final selected = _screenshotDbSelected.toSet();
+
+    final result = await showDialog<List<String>>(
+      context: context,
+      builder: (context) {
+        return StatefulBuilder(
+          builder: (context, setDialogState) {
+            return AlertDialog(
+              title: const Text("Game Screenshot DBs"),
+              content: SizedBox(
+                width: double.maxFinite,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Row(
+                      children: [
+                        TextButton(
+                          onPressed: () {
+                            setDialogState(() {
+                              selected
+                                ..clear()
+                                ..addAll(
+                                  _screenshotDbSources.map(
+                                    (source) => source.id,
+                                  ),
+                                );
+                            });
+                          },
+                          child: const Text('Select All'),
+                        ),
+                        TextButton(
+                          onPressed: () => setDialogState(selected.clear),
+                          child: const Text('Clear'),
+                        ),
+                      ],
+                    ),
+                    Flexible(
+                      child: ListView.builder(
+                        shrinkWrap: true,
+                        itemCount: _screenshotDbSources.length,
+                        itemBuilder: (context, index) {
+                          final source = _screenshotDbSources[index];
+                          return CheckboxListTile(
+                            contentPadding: EdgeInsets.zero,
+                            value: selected.contains(source.id),
+                            title: Text(source.label),
+                            onChanged: (value) {
+                              setDialogState(() {
+                                if (value == true) {
+                                  selected.add(source.id);
+                                } else {
+                                  selected.remove(source.id);
+                                }
+                              });
+                            },
+                          );
+                        },
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.of(context).pop(),
+                  child: const Text('Cancel'),
+                ),
+                FilledButton(
+                  onPressed: () => Navigator.of(context).pop(selected.toList()),
+                  child: const Text('OK'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+
+    if (result == null || !mounted) return;
+    setState(() {
+      _screenshotDbSelected = result;
+      _screenshotDbEnabled = result.isNotEmpty;
+    });
+  }
+
+  String _titleScreenDbSubtitle() {
+    if (!_titleScreenDbEnabled) return 'Disabled';
+    final count = _titleScreenDbSelected.isEmpty
+        ? _titleScreenDbSources.length
+        : _titleScreenDbSelected.length;
+    return '$count of ${_titleScreenDbSources.length} selected';
+  }
+
+  Future<void> _configureTitleScreenDb() async {
+    final selected = _titleScreenDbSelected.toSet();
+
+    final result = await showDialog<List<String>>(
+      context: context,
+      builder: (context) {
+        return StatefulBuilder(
+          builder: (context, setDialogState) {
+            return AlertDialog(
+              title: const Text("Game Title Screen DBs"),
+              content: SizedBox(
+                width: double.maxFinite,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Row(
+                      children: [
+                        TextButton(
+                          onPressed: () {
+                            setDialogState(() {
+                              selected
+                                ..clear()
+                                ..addAll(
+                                  _titleScreenDbSources.map(
+                                    (source) => source.id,
+                                  ),
+                                );
+                            });
+                          },
+                          child: const Text('Select All'),
+                        ),
+                        TextButton(
+                          onPressed: () => setDialogState(selected.clear),
+                          child: const Text('Clear'),
+                        ),
+                      ],
+                    ),
+                    Flexible(
+                      child: ListView.builder(
+                        shrinkWrap: true,
+                        itemCount: _titleScreenDbSources.length,
+                        itemBuilder: (context, index) {
+                          final source = _titleScreenDbSources[index];
+                          return CheckboxListTile(
+                            contentPadding: EdgeInsets.zero,
+                            value: selected.contains(source.id),
+                            title: Text(source.label),
+                            onChanged: (value) {
+                              setDialogState(() {
+                                if (value == true) {
+                                  selected.add(source.id);
+                                } else {
+                                  selected.remove(source.id);
+                                }
+                              });
+                            },
+                          );
+                        },
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.of(context).pop(),
+                  child: const Text('Cancel'),
+                ),
+                FilledButton(
+                  onPressed: () => Navigator.of(context).pop(selected.toList()),
+                  child: const Text('OK'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+
+    if (result == null || !mounted) return;
+    setState(() {
+      _titleScreenDbSelected = result;
+      _titleScreenDbEnabled = result.isNotEmpty;
     });
   }
 
@@ -1925,7 +1964,6 @@ db_url = https://raw.githubusercontent.com/theypsilon/Update_All_MiSTer/db/updat
       subtitle: subtitle != null ? Text(subtitle) : null,
     );
   }
-
 
   Future<void> _configureManualsDb() async {
     final selected = _manualsDbSelected.toSet();
@@ -2047,9 +2085,7 @@ db_url = https://raw.githubusercontent.com/theypsilon/Update_All_MiSTer/db/updat
             _retroAccountLoggedIn ? Icons.check_circle : Icons.link_off,
             color: _retroAccountLoggedIn ? Colors.green : null,
           ),
-          title: Text(
-            _retroAccountLoggedIn ? 'Linked' : 'Not linked',
-          ),
+          title: Text(_retroAccountLoggedIn ? 'Linked' : 'Not linked'),
           subtitle: _retroAccountLoggedIn
               ? Text(
                   _retroAccountDeviceId.isEmpty
@@ -2092,10 +2128,10 @@ db_url = https://raw.githubusercontent.com/theypsilon/Update_All_MiSTer/db/updat
                 _retroAccountLoggedIn
                     ? 'Linked'
                     : hasPendingCode
-                        ? 'Waiting for login...'
-                        : _isRetroAccountBusy
-                            ? 'Starting...'
-                            : 'Link RetroAccount',
+                    ? 'Waiting for login...'
+                    : _isRetroAccountBusy
+                    ? 'Starting...'
+                    : 'Link RetroAccount',
               ),
             ),
             OutlinedButton(
@@ -2125,9 +2161,7 @@ db_url = https://raw.githubusercontent.com/theypsilon/Update_All_MiSTer/db/updat
       ),
       body: SafeArea(
         child: _isLoading
-            ? const Center(
-                child: CircularProgressIndicator(),
-              )
+            ? const Center(child: CircularProgressIndicator())
             : Column(
                 children: [
                   Expanded(
@@ -2240,6 +2274,34 @@ db_url = https://raw.githubusercontent.com/theypsilon/Update_All_MiSTer/db/updat
                               },
                               title: 'Coin-Op Collection',
                             ),
+                            DropdownButtonFormField<String>(
+                              initialValue: _coinOpReleases,
+                              decoration: const InputDecoration(
+                                labelText: 'Coin-Op releases',
+                              ),
+                              items: [
+                                for (final release in [
+                                  'Auto',
+                                  'Public',
+                                  'Beta',
+                                  'Alpha',
+                                ])
+                                  DropdownMenuItem(
+                                    value: release,
+                                    child: Text(release),
+                                  ),
+                              ],
+                              onChanged: _isBusy || !_coinOpCollectionEnabled
+                                  ? null
+                                  : (v) {
+                                      if (v != null)
+                                        setState(() => _coinOpReleases = v);
+                                    },
+                            ),
+                            const Text(
+                              'Auto follows your linked RetroAccount membership. Private releases require the appropriate Coin-Op license.',
+                            ),
+
                             _buildSwitchTile(
                               value: _arcadeOffsetEnabled,
                               onChanged: (value) {
@@ -2277,15 +2339,6 @@ db_url = https://raw.githubusercontent.com/theypsilon/Update_All_MiSTer/db/updat
                               title: 'Y/C Builds',
                             ),
                             _buildSwitchTile(
-                              value: _agg23Enabled,
-                              onChanged: (value) {
-                                setState(() {
-                                  _agg23Enabled = value;
-                                });
-                              },
-                              title: 'agg23’s MiSTer Cores',
-                            ),
-                            _buildSwitchTile(
                               value: _altCoresEnabled,
                               onChanged: (value) {
                                 setState(() {
@@ -2319,12 +2372,34 @@ db_url = https://raw.githubusercontent.com/theypsilon/Update_All_MiSTer/db/updat
                         _buildSectionCard(
                           icon: Icons.album_outlined,
                           title: 'Extra Cores',
-                          subtitle: 'Additional core databases also available in Desktop Update All.',
+                          subtitle:
+                              'Additional core databases also available in Desktop Update All.',
                           children: [
-                            _buildSwitchTile(value: _physicalDiscEnabled, onChanged: (value) => setState(() => _physicalDiscEnabled = value), title: 'Physical CD Support'),
-                            _buildSwitchTile(value: _papriumMegaDriveEnabled, onChanged: (value) => setState(() => _papriumMegaDriveEnabled = value), title: 'Paprium MegaDrive'),
-                            _buildSwitchTile(value: _mms2GbCoreEnabled, onChanged: (value) => setState(() => _mms2GbCoreEnabled = value), title: 'MMS2 GB Core'),
-                            _buildSwitchTile(value: _megaVgmDriveEnabled, onChanged: (value) => setState(() => _megaVgmDriveEnabled = value), title: 'MegaVGMDrive'),
+                            _buildSwitchTile(
+                              value: _physicalDiscEnabled,
+                              onChanged: (value) =>
+                                  setState(() => _physicalDiscEnabled = value),
+                              title: 'Physical CD Support',
+                            ),
+                            _buildSwitchTile(
+                              value: _papriumMegaDriveEnabled,
+                              onChanged: (value) => setState(
+                                () => _papriumMegaDriveEnabled = value,
+                              ),
+                              title: 'Paprium MegaDrive',
+                            ),
+                            _buildSwitchTile(
+                              value: _mms2GbCoreEnabled,
+                              onChanged: (value) =>
+                                  setState(() => _mms2GbCoreEnabled = value),
+                              title: 'MMS2 GB Core',
+                            ),
+                            _buildSwitchTile(
+                              value: _megaVgmDriveEnabled,
+                              onChanged: (value) =>
+                                  setState(() => _megaVgmDriveEnabled = value),
+                              title: 'MegaVGMDrive',
+                            ),
                           ],
                         ),
                         const SizedBox(height: 12),
@@ -2334,26 +2409,94 @@ db_url = https://raw.githubusercontent.com/theypsilon/Update_All_MiSTer/db/updat
                           title: 'Hybrid Cores',
                           subtitle: 'Hybrid and Linux-assisted core sources.',
                           children: [
-                            _buildSwitchTile(value: _dreamsterEnabled, onChanged: (value) => setState(() => _dreamsterEnabled = value), title: 'DreamSTer'),
-                            _buildSwitchTile(value: _sonicManiaMisterEnabled, onChanged: (value) => setState(() => _sonicManiaMisterEnabled = value), title: 'Sonic Mania MiSTer'),
-                            _buildSwitchTile(value: _misterDuke3dEnabled, onChanged: (value) => setState(() => _misterDuke3dEnabled = value), title: 'MiSTer Duke3D'),
-                            _buildSwitchTile(value: _misterQuakeEnabled, onChanged: (value) => setState(() => _misterQuakeEnabled = value), title: 'MiSTer Quake'),
-                            _buildSwitchTile(value: _solarusMisterEnabled, onChanged: (value) => setState(() => _solarusMisterEnabled = value), title: 'Solarus MiSTer'),
-                            _buildSwitchTile(value: _threeSArmEnabled, onChanged: (value) => setState(() => _threeSArmEnabled = value), title: '3S-ARM'),
-                            _buildSwitchTile(value: _misterFrontierEnabled, onChanged: (value) => setState(() => _misterFrontierEnabled = value), title: 'MiSTer Frontier'),
+                            _buildSwitchTile(
+                              value: _dreamsterEnabled,
+                              onChanged: (value) =>
+                                  setState(() => _dreamsterEnabled = value),
+                              title: 'DreamSTer',
+                            ),
+                            _buildSwitchTile(
+                              value: _sonicManiaMisterEnabled,
+                              onChanged: (value) => setState(
+                                () => _sonicManiaMisterEnabled = value,
+                              ),
+                              title: 'Sonic Mania MiSTer',
+                            ),
+                            _buildSwitchTile(
+                              value: _misterDuke3dEnabled,
+                              onChanged: (value) =>
+                                  setState(() => _misterDuke3dEnabled = value),
+                              title: 'MiSTer Duke3D',
+                            ),
+                            _buildSwitchTile(
+                              value: _misterQuakeEnabled,
+                              onChanged: (value) =>
+                                  setState(() => _misterQuakeEnabled = value),
+                              title: 'MiSTer Quake',
+                            ),
+                            _buildSwitchTile(
+                              value: _solarusMisterEnabled,
+                              onChanged: (value) =>
+                                  setState(() => _solarusMisterEnabled = value),
+                              title: 'Solarus MiSTer',
+                            ),
+                            _buildSwitchTile(
+                              value: _threeSArmEnabled,
+                              onChanged: (value) =>
+                                  setState(() => _threeSArmEnabled = value),
+                              title: '3S-ARM',
+                            ),
+                            _buildSwitchTile(
+                              value: _misterFrontierEnabled,
+                              onChanged: (value) => setState(
+                                () => _misterFrontierEnabled = value,
+                              ),
+                              title: 'MiSTer Frontier',
+                            ),
                             const SizedBox(height: 8),
                             DropdownButtonFormField<String>(
                               initialValue: _misterFrontierSource,
-                              decoration: const InputDecoration(labelText: 'Filter', border: OutlineInputBorder()),
-                              items: _misterFrontierFilters.keys.map((value) => DropdownMenuItem(value: value, child: Text(value))).toList(),
-                              onChanged: _isBusy || !_misterFrontierEnabled ? null : (value) {
-                                if (value == null) return;
-                                setState(() => _misterFrontierSource = value);
-                              },
+                              decoration: const InputDecoration(
+                                labelText: 'Filter',
+                                border: OutlineInputBorder(),
+                              ),
+                              items: _misterFrontierFilters.keys
+                                  .map(
+                                    (value) => DropdownMenuItem(
+                                      value: value,
+                                      child: Text(value),
+                                    ),
+                                  )
+                                  .toList(),
+                              onChanged: _isBusy || !_misterFrontierEnabled
+                                  ? null
+                                  : (value) {
+                                      if (value == null) return;
+                                      setState(
+                                        () => _misterFrontierSource = value,
+                                      );
+                                    },
                             ),
                             const SizedBox(height: 8),
-                            _buildSwitchTile(value: _malditaCastillaEnabled, onChanged: (value) => setState(() => _malditaCastillaEnabled = value), title: 'Maldita Castilla MiSTer'),
-                            _buildSwitchTile(value: _nbloodEnabled, onChanged: (value) => setState(() => _nbloodEnabled = value), title: 'NBlood'),
+                            _buildSwitchTile(
+                              value: _malditaCastillaEnabled,
+                              onChanged: (value) => setState(
+                                () => _malditaCastillaEnabled = value,
+                              ),
+                              title: 'Maldita Castilla MiSTer',
+                            ),
+                            _buildSwitchTile(
+                              value: _diabloEnabled,
+                              onChanged: (value) =>
+                                  setState(() => _diabloEnabled = value),
+                              title: "Diablo MiSTer",
+                            ),
+                            _buildSwitchTile(
+                              value: _nbloodEnabled,
+                              onChanged: (value) =>
+                                  setState(() => _nbloodEnabled = value),
+                              title: 'NBlood',
+                            ),
                           ],
                         ),
                         const SizedBox(height: 12),
@@ -2457,12 +2600,54 @@ db_url = https://raw.githubusercontent.com/theypsilon/Update_All_MiSTer/db/updat
                               },
                               title: 'Anime0t4ku MiSTer Scripts',
                             ),
-                            _buildSwitchTile(value: _testSuite240pEnabled, onChanged: (value) => setState(() => _testSuite240pEnabled = value), title: '240P Test Suites'),
-                            _buildSwitchTile(value: _misterHifiEnabled, onChanged: (value) => setState(() => _misterHifiEnabled = value), title: 'MiSTer Hi-Fi'),
-                            _buildSwitchTile(value: _misterFinEnabled, onChanged: (value) => setState(() => _misterFinEnabled = value), title: 'MiSTerFin'),
-                            _buildSwitchTile(value: _misterMonitorEnabled, onChanged: (value) => setState(() => _misterMonitorEnabled = value), title: 'MiSTer Monitor'),
-                            _buildSwitchTile(value: _discToolsEnabled, onChanged: (value) => setState(() => _discToolsEnabled = value), title: 'Disc Tools'),
-                            _buildSwitchTile(value: _misterDvdEnabled, onChanged: (value) => setState(() => _misterDvdEnabled = value), title: 'MiSTer DVD'),
+                            _buildSwitchTile(
+                              value: _testSuite240pEnabled,
+                              onChanged: (value) =>
+                                  setState(() => _testSuite240pEnabled = value),
+                              title: '240P Test Suites',
+                            ),
+                            _buildSwitchTile(
+                              value: _misterHifiEnabled,
+                              onChanged: (value) =>
+                                  setState(() => _misterHifiEnabled = value),
+                              title: 'MiSTer Hi-Fi',
+                            ),
+                            _buildSwitchTile(
+                              value: _misterFinEnabled,
+                              onChanged: (value) =>
+                                  setState(() => _misterFinEnabled = value),
+                              title: 'MiSTerFin',
+                            ),
+                            _buildSwitchTile(
+                              value: _misterMonitorEnabled,
+                              onChanged: (value) =>
+                                  setState(() => _misterMonitorEnabled = value),
+                              title: 'MiSTer Monitor',
+                            ),
+                            _buildSwitchTile(
+                              value: _shmupDeckEnabled,
+                              onChanged: (value) =>
+                                  setState(() => _shmupDeckEnabled = value),
+                              title: "Shmup Deck",
+                            ),
+                            _buildSwitchTile(
+                              value: _cifsScriptsEnabled,
+                              onChanged: (value) =>
+                                  setState(() => _cifsScriptsEnabled = value),
+                              title: "CIFS Scripts",
+                            ),
+                            _buildSwitchTile(
+                              value: _discToolsEnabled,
+                              onChanged: (value) =>
+                                  setState(() => _discToolsEnabled = value),
+                              title: 'Disc Tools',
+                            ),
+                            _buildSwitchTile(
+                              value: _misterDvdEnabled,
+                              onChanged: (value) =>
+                                  setState(() => _misterDvdEnabled = value),
+                              title: 'MiSTer DVD',
+                            ),
                           ],
                         ),
                         const SizedBox(height: 12),
@@ -2570,7 +2755,8 @@ db_url = https://raw.githubusercontent.com/theypsilon/Update_All_MiSTer/db/updat
                                   : (bool value) {
                                       setState(() {
                                         _manualsDbEnabled = value;
-                                        if (value && _manualsDbSelected.isEmpty) {
+                                        if (value &&
+                                            _manualsDbSelected.isEmpty) {
                                           _manualsDbSelected = _manualsDbSources
                                               .map((source) => source.key)
                                               .toList();
@@ -2598,14 +2784,15 @@ db_url = https://raw.githubusercontent.com/theypsilon/Update_All_MiSTer/db/updat
                                   : (bool value) {
                                       setState(() {
                                         _artworkDbEnabled = value;
-                                        if (value && _artworkDbSelected.isEmpty) {
+                                        if (value &&
+                                            _artworkDbSelected.isEmpty) {
                                           _artworkDbSelected = _artworkDbSources
                                               .map((source) => source.id)
                                               .toList();
                                         }
                                       });
                                     },
-                              title: const Text("Game Artwork DB's"),
+                              title: const Text("Game Boxart DBs"),
                               subtitle: Text(_artworkDbSubtitle()),
                             ),
                             Align(
@@ -2616,6 +2803,66 @@ db_url = https://raw.githubusercontent.com/theypsilon/Update_All_MiSTer/db/updat
                                     : _configureArtworkDb,
                                 icon: const Icon(Icons.tune),
                                 label: const Text('Configure Artwork'),
+                              ),
+                            ),
+                            SwitchListTile(
+                              contentPadding: EdgeInsets.zero,
+                              value: _screenshotDbEnabled,
+                              onChanged: _isBusy
+                                  ? null
+                                  : (bool value) {
+                                      setState(() {
+                                        _screenshotDbEnabled = value;
+                                        if (value &&
+                                            _screenshotDbSelected.isEmpty) {
+                                          _screenshotDbSelected =
+                                              _screenshotDbSources
+                                                  .map((source) => source.id)
+                                                  .toList();
+                                        }
+                                      });
+                                    },
+                              title: const Text("Game Screenshot DBs"),
+                              subtitle: Text(_screenshotDbSubtitle()),
+                            ),
+                            Align(
+                              alignment: Alignment.centerLeft,
+                              child: OutlinedButton.icon(
+                                onPressed: _isBusy || !_screenshotDbEnabled
+                                    ? null
+                                    : _configureScreenshotDb,
+                                icon: const Icon(Icons.tune),
+                                label: const Text('Configure Screenshots'),
+                              ),
+                            ),
+                            SwitchListTile(
+                              contentPadding: EdgeInsets.zero,
+                              value: _titleScreenDbEnabled,
+                              onChanged: _isBusy
+                                  ? null
+                                  : (bool value) {
+                                      setState(() {
+                                        _titleScreenDbEnabled = value;
+                                        if (value &&
+                                            _titleScreenDbSelected.isEmpty) {
+                                          _titleScreenDbSelected =
+                                              _titleScreenDbSources
+                                                  .map((source) => source.id)
+                                                  .toList();
+                                        }
+                                      });
+                                    },
+                              title: const Text("Game Title Screen DBs"),
+                              subtitle: Text(_titleScreenDbSubtitle()),
+                            ),
+                            Align(
+                              alignment: Alignment.centerLeft,
+                              child: OutlinedButton.icon(
+                                onPressed: _isBusy || !_titleScreenDbEnabled
+                                    ? null
+                                    : _configureTitleScreenDb,
+                                icon: const Icon(Icons.tune),
+                                label: const Text('Configure Title Screens'),
                               ),
                             ),
                           ],
@@ -2631,9 +2878,11 @@ db_url = https://raw.githubusercontent.com/theypsilon/Update_All_MiSTer/db/updat
                             ListTile(
                               contentPadding: EdgeInsets.zero,
                               title: const Text('Manage Extra Sources'),
-                              subtitle: Text(_extraSources.isEmpty
-                                  ? 'No custom sources added'
-                                  : '${_extraSources.where((source) => source.enabled).length} of ${_extraSources.length} enabled'),
+                              subtitle: Text(
+                                _extraSources.isEmpty
+                                    ? 'No custom sources added'
+                                    : '${_extraSources.where((source) => source.enabled).length} of ${_extraSources.length} enabled',
+                              ),
                               trailing: const Icon(Icons.chevron_right),
                               onTap: _isBusy ? null : _configureExtraSources,
                             ),
@@ -2646,12 +2895,7 @@ db_url = https://raw.githubusercontent.com/theypsilon/Update_All_MiSTer/db/updat
                     ),
                   ),
                   Padding(
-                    padding: EdgeInsets.fromLTRB(
-                      16,
-                      16,
-                      16,
-                      16 + bottomInset,
-                    ),
+                    padding: EdgeInsets.fromLTRB(16, 16, 16, 16 + bottomInset),
                     child: SizedBox(
                       width: double.infinity,
                       child: FilledButton.icon(

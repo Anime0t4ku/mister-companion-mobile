@@ -1,3 +1,4 @@
+import '../widgets/remote_daemon_panels.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -220,20 +221,20 @@ class _RemoteScreenState extends State<RemoteScreen> {
       final title = _daemonCommandTitle(commandName);
       final success =
           await Navigator.of(context).push<bool>(
-                MaterialPageRoute(
-                  builder: (_) => ScriptTaskLogScreen(
-                    title: title,
-                    runningLabel: 'Running $title...',
-                    completedLabel: '$title completed.',
-                    taskRunner: (onLogLine) {
-                      return _remoteService.runDaemonCommandStream(
-                        commandName,
-                        onLogLine: onLogLine,
-                      );
-                    },
-                  ),
-                ),
-              ) ??
+            MaterialPageRoute(
+              builder: (_) => ScriptTaskLogScreen(
+                title: title,
+                runningLabel: 'Running $title...',
+                completedLabel: '$title completed.',
+                taskRunner: (onLogLine) {
+                  return _remoteService.runDaemonCommandStream(
+                    commandName,
+                    onLogLine: onLogLine,
+                  );
+                },
+              ),
+            ),
+          ) ??
           false;
 
       if (!mounted) return;
@@ -382,107 +383,27 @@ class _RemoteScreenState extends State<RemoteScreen> {
 
   void _showMessage(String message) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(message)),
-    );
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(message)));
   }
 
-
-  String _formatVersionText(RemoteDaemonStatus status) {
-    if (!status.installed) return 'Not Installed';
-
-    final installed = status.version.trim().isEmpty
-        ? 'Unknown'
-        : status.version.trim();
-    final latest = status.latestVersion.trim();
-
-    if (status.needsUpdate) {
-      if (latest.isEmpty) return '$installed, Update Available';
-      return '$installed, Update Available ($latest)';
-    }
-
-    if (latest.isEmpty || latest == installed) return installed;
-    return '$installed, Latest $latest';
-  }
-
-  Widget _buildStatusPanel(BuildContext context) {
-    final theme = Theme.of(context);
-
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('Daemon Status', style: theme.textTheme.titleMedium),
-            const SizedBox(height: 12),
-            _StatusRow(label: 'Installed', value: _installedText),
-            _StatusRow(label: 'Running', value: _runningText),
-            _StatusRow(label: 'Start on boot', value: _startupText),
-            _StatusRow(label: 'Version', value: _versionText),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildDaemonPanel(BuildContext context) {
-    final status = _lastStatus;
-    final connected = _connected;
-    final installed = status?.installed == true;
-    final running = status?.running == true;
-    final scriptExists = status?.scriptExists == true;
-    final startupEnabled = status?.startupEnabled == true;
-    final needsUpdate = status?.needsUpdate == true;
-
-    final canRefresh = connected && !_isBusy;
-    final canInstall = connected && !_isBusy && (!installed || needsUpdate);
-    final canManage = connected && !_isBusy && installed && scriptExists && !needsUpdate;
-    final canUninstall = connected && !_isBusy && installed;
-
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('Daemon Management', style: Theme.of(context).textTheme.titleMedium),
-            const SizedBox(height: 12),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                OutlinedButton(
-                  onPressed: canRefresh ? _refreshState : null,
-                  child: const Text('Refresh'),
-                ),
-                FilledButton(
-                  onPressed: canInstall ? () => _runDaemonCommand('install') : null,
-                  child: Text(installed ? 'Update' : 'Install'),
-                ),
-                FilledButton(
-                  onPressed:
-                      canManage ? () => _runDaemonCommand('start-stop') : null,
-                  child: Text(running ? 'Stop Daemon' : 'Start Daemon'),
-                ),
-                FilledButton(
-                  onPressed:
-                      canManage ? () => _runDaemonCommand('toggle-boot') : null,
-                  child: Text(
-                    startupEnabled ? 'Disable Start on Boot' : 'Enable Start on Boot',
-                  ),
-                ),
-                OutlinedButton(
-                  onPressed: canUninstall ? _confirmUninstall : null,
-                  child: const Text('Uninstall'),
-                ),
-              ],
-            ),
-          ],
-        ),
-      ),
-    );
-  }
+  String _formatVersionText(RemoteDaemonStatus status) =>
+      formatRemoteDaemonVersion(status);
+  Widget _buildStatusPanel(BuildContext context) => RemoteDaemonStatusPanel(
+    installed: _installedText,
+    running: _runningText,
+    startup: _startupText,
+    version: _versionText,
+  );
+  Widget _buildDaemonPanel(BuildContext context) => RemoteDaemonManagementPanel(
+    status: _lastStatus,
+    connected: _connected,
+    busy: _isBusy,
+    onRefresh: _refreshState,
+    onCommand: _runDaemonCommand,
+    onUninstall: _confirmUninstall,
+  );
 
   Widget _buildRemoteActionsPanel(BuildContext context) {
     final theme = Theme.of(context);
@@ -501,7 +422,9 @@ class _RemoteScreenState extends State<RemoteScreen> {
                   child: SizedBox(
                     height: 72,
                     child: FilledButton.icon(
-                      onPressed: _remoteReady ? _openFullscreenController : null,
+                      onPressed: _remoteReady
+                          ? _openFullscreenController
+                          : null,
                       icon: const Icon(Icons.sports_esports, size: 28),
                       label: const Text('Controller'),
                     ),
@@ -574,13 +497,11 @@ class _RemoteScreenState extends State<RemoteScreen> {
   }
 }
 
-
 class _RemoteOrientationGate extends StatelessWidget {
-  const _RemoteOrientationGate({
-    required this.builder,
-  });
+  const _RemoteOrientationGate({required this.builder});
 
-  final Widget Function(BuildContext context, BoxConstraints constraints) builder;
+  final Widget Function(BuildContext context, BoxConstraints constraints)
+  builder;
 
   @override
   Widget build(BuildContext context) {
@@ -607,7 +528,6 @@ class _RemoteOrientationGate extends StatelessWidget {
     );
   }
 }
-
 
 class _RemoteFullscreenControllerScreen extends StatefulWidget {
   const _RemoteFullscreenControllerScreen({
@@ -977,13 +897,11 @@ class _RemoteFullscreenKeyboardScreenState
     super.dispose();
   }
 
-
   bool get _shiftActive =>
       _activeModifiers.contains('KEY_LEFTSHIFT') ||
       _activeModifiers.contains('KEY_RIGHTSHIFT');
 
-  bool get _capsLockActive =>
-      _activeModifiers.contains('KEY_CAPSLOCK');
+  bool get _capsLockActive => _activeModifiers.contains('KEY_CAPSLOCK');
 
   String _displayLabel(_KeyboardKeySpec key) {
     if (key.label.length == 1 && RegExp(r'[A-Z]').hasMatch(key.label)) {
@@ -1048,21 +966,16 @@ class _RemoteFullscreenKeyboardScreenState
     final button = FilledButton(
       onPressed: enabled
           ? key.modifier
-              ? () => unawaited(_toggleModifier(key))
-              : () {}
+                ? () => unawaited(_toggleModifier(key))
+                : () {}
           : null,
       style: FilledButton.styleFrom(
         padding: const EdgeInsets.symmetric(horizontal: 2),
-        backgroundColor: active
-            ? Theme.of(context).colorScheme.tertiary
-            : null,
+        backgroundColor: active ? Theme.of(context).colorScheme.tertiary : null,
       ),
       child: FittedBox(
         fit: BoxFit.scaleDown,
-        child: Text(
-          _displayLabel(key),
-          style: TextStyle(fontSize: fontSize),
-        ),
+        child: Text(_displayLabel(key), style: TextStyle(fontSize: fontSize)),
       ),
     );
 
@@ -1104,11 +1017,7 @@ class _RemoteFullscreenKeyboardScreenState
     );
   }
 
-  Widget _buildArrowCluster(
-    double keyHeight,
-    double spacing,
-    double fontSize,
-  ) {
+  Widget _buildArrowCluster(double keyHeight, double spacing, double fontSize) {
     final up = _KeyboardKeySpec('↑', 'KEY_UP');
     final left = _KeyboardKeySpec('←', 'KEY_LEFT');
     final down = _KeyboardKeySpec('↓', 'KEY_DOWN');
@@ -1155,8 +1064,7 @@ class _RemoteFullscreenKeyboardScreenState
         final topBarHeight = compact ? 38.0 : 44.0;
         final keyboardHeight = constraints.maxHeight - topBarHeight - 24;
         final keyHeight =
-            (keyboardHeight - (rowSpacing * (_rows.length - 1))) /
-            _rows.length;
+            (keyboardHeight - (rowSpacing * (_rows.length - 1))) / _rows.length;
         final fontSize = compact ? 11.0 : 13.0;
 
         return Padding(
@@ -1200,12 +1108,7 @@ class _RemoteFullscreenKeyboardScreenState
               ),
               const SizedBox(height: 8),
               for (var index = 0; index < _rows.length - 2; index++) ...[
-                _buildRow(
-                  _rows[index],
-                  keyHeight,
-                  keySpacing,
-                  fontSize,
-                ),
+                _buildRow(_rows[index], keyHeight, keySpacing, fontSize),
                 SizedBox(height: rowSpacing),
               ],
               SizedBox(
@@ -1247,32 +1150,6 @@ class _RemoteFullscreenKeyboardScreenState
           ),
         );
       },
-    );
-  }
-}
-
-class _StatusRow extends StatelessWidget {
-  const _StatusRow({
-    required this.label,
-    required this.value,
-  });
-
-  final String label;
-  final String value;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 3),
-      child: Row(
-        children: [
-          Expanded(child: Text('$label:')),
-          Text(
-            value,
-            style: const TextStyle(fontWeight: FontWeight.w700),
-          ),
-        ],
-      ),
     );
   }
 }

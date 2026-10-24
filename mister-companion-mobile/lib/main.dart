@@ -1,3 +1,6 @@
+import 'screens/bluebridge_screen.dart';
+import 'screens/file_manager_screen.dart';
+
 import 'dart:async';
 import 'dart:io';
 
@@ -80,16 +83,21 @@ class _MiSTerCompanionAppState extends State<MiSTerCompanionApp>
     _loadThemeMode();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final context = rootNavigatorKey.currentContext;
-      unawaited(CloudAccountService.instance.initialize(
-        profileResolver: context == null
-            ? null
-            : (conflict, reservedNames) =>
-                showProfileSyncConflictDialog(context, conflict, reservedNames),
-        sourceResolver: context == null
-            ? null
-            : (conflict) =>
-                showUpdateAllSourceSyncConflictDialog(context, conflict),
-      ));
+      unawaited(
+        CloudAccountService.instance.initialize(
+          profileResolver: context == null
+              ? null
+              : (conflict, reservedNames) => showProfileSyncConflictDialog(
+                  context,
+                  conflict,
+                  reservedNames,
+                ),
+          sourceResolver: context == null
+              ? null
+              : (conflict) =>
+                    showUpdateAllSourceSyncConflictDialog(context, conflict),
+        ),
+      );
     });
 
     TabActions.setThemeMode = _setThemeMode;
@@ -196,25 +204,26 @@ class _MiSTerCompanionAppState extends State<MiSTerCompanionApp>
 
   ThemeData _buildTheme(Brightness brightness) {
     final isDark = brightness == Brightness.dark;
-    final scheme = ColorScheme.fromSeed(
-      seedColor: _brandPurple,
-      brightness: brightness,
-    ).copyWith(
-      primary: _brandPurple,
-      surface: isDark ? const Color(0xFF17151B) : const Color(0xFFFFFFFF),
-      surfaceContainerLow: isDark
-          ? const Color(0xFF211E27)
-          : const Color(0xFFFFFFFF),
-      surfaceContainer: isDark
-          ? const Color(0xFF28242F)
-          : const Color(0xFFF0EEF5),
-      surfaceContainerHigh: isDark
-          ? const Color(0xFF302B39)
-          : const Color(0xFFE8E5EF),
-      outlineVariant: isDark
-          ? const Color(0xFF47414F)
-          : const Color(0xFFD8D3E0),
-    );
+    final scheme =
+        ColorScheme.fromSeed(
+          seedColor: _brandPurple,
+          brightness: brightness,
+        ).copyWith(
+          primary: _brandPurple,
+          surface: isDark ? const Color(0xFF17151B) : const Color(0xFFFFFFFF),
+          surfaceContainerLow: isDark
+              ? const Color(0xFF211E27)
+              : const Color(0xFFFFFFFF),
+          surfaceContainer: isDark
+              ? const Color(0xFF28242F)
+              : const Color(0xFFF0EEF5),
+          surfaceContainerHigh: isDark
+              ? const Color(0xFF302B39)
+              : const Color(0xFFE8E5EF),
+          outlineVariant: isDark
+              ? const Color(0xFF47414F)
+              : const Color(0xFFD8D3E0),
+        );
 
     final roundedCard = RoundedRectangleBorder(
       borderRadius: BorderRadius.circular(20),
@@ -228,11 +237,13 @@ class _MiSTerCompanionAppState extends State<MiSTerCompanionApp>
     return ThemeData(
       colorScheme: scheme,
       useMaterial3: true,
-      scaffoldBackgroundColor:
-          isDark ? const Color(0xFF111014) : const Color(0xFFF5F3F8),
+      scaffoldBackgroundColor: isDark
+          ? const Color(0xFF111014)
+          : const Color(0xFFF5F3F8),
       appBarTheme: AppBarTheme(
-        backgroundColor:
-            isDark ? const Color(0xFF111014) : const Color(0xFFF5F3F8),
+        backgroundColor: isDark
+            ? const Color(0xFF111014)
+            : const Color(0xFFF5F3F8),
         foregroundColor: scheme.onSurface,
         elevation: 0,
         scrolledUnderElevation: 0,
@@ -261,7 +272,10 @@ class _MiSTerCompanionAppState extends State<MiSTerCompanionApp>
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
         fillColor: scheme.surface,
-        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 15),
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: 16,
+          vertical: 15,
+        ),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(16),
           borderSide: BorderSide(color: scheme.outlineVariant),
@@ -291,10 +305,7 @@ class _MiSTerCompanionAppState extends State<MiSTerCompanionApp>
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(15),
           ),
-          textStyle: const TextStyle(
-            fontSize: 14,
-            fontWeight: FontWeight.w700,
-          ),
+          textStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
         ),
       ),
       elevatedButtonTheme: ElevatedButtonThemeData(
@@ -354,7 +365,9 @@ class _MiSTerCompanionAppState extends State<MiSTerCompanionApp>
           shape: WidgetStatePropertyAll(
             RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
           ),
-          side: WidgetStatePropertyAll(BorderSide(color: scheme.outlineVariant)),
+          side: WidgetStatePropertyAll(
+            BorderSide(color: scheme.outlineVariant),
+          ),
           textStyle: const WidgetStatePropertyAll(
             TextStyle(fontWeight: FontWeight.w700),
           ),
@@ -402,10 +415,7 @@ class _NavItem {
   final String title;
   final IconData icon;
 
-  const _NavItem({
-    required this.title,
-    required this.icon,
-  });
+  const _NavItem({required this.title, required this.icon});
 }
 
 class MainNavigationScreen extends StatefulWidget {
@@ -444,6 +454,8 @@ class _MainNavigationScreenState extends State<MainNavigationScreen>
     'MiSTerZine',
     'RetroAchievements',
     'ZapScripts',
+    'MC BlueBridge',
+    'File Manager',
     'App Settings',
   ];
 
@@ -457,6 +469,8 @@ class _MainNavigationScreenState extends State<MainNavigationScreen>
     _NavItem(title: 'MiSTerZine', icon: Icons.newspaper_rounded),
     _NavItem(title: 'RetroAchievements', icon: Icons.emoji_events),
     _NavItem(title: 'ZapScripts', icon: Icons.bolt),
+    _NavItem(title: 'MC BlueBridge', icon: Icons.bluetooth_connected),
+    _NavItem(title: 'File Manager', icon: Icons.folder_open),
     _NavItem(title: 'App Settings', icon: Icons.settings),
   ];
 
@@ -470,6 +484,8 @@ class _MainNavigationScreenState extends State<MainNavigationScreen>
     MiSTerZineScreen(),
     RetroAchievementsScreen(),
     ZapScriptsScreen(),
+    BlueBridgeScreen(),
+    FileManagerScreen(),
     AppSettingsScreen(),
   ];
 
@@ -522,23 +538,25 @@ class _MainNavigationScreenState extends State<MainNavigationScreen>
 
     TabActions.toggleMenu = _toggleMenu;
 
-    _menuController = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 220),
-      value: 0,
-    )..addListener(() {
-        if (mounted) {
-          setState(() {});
-        }
-      });
+    _menuController =
+        AnimationController(
+          vsync: this,
+          duration: const Duration(milliseconds: 220),
+          value: 0,
+        )..addListener(() {
+          if (mounted) {
+            setState(() {});
+          }
+        });
 
     _backdropAnimation = CurvedAnimation(
       parent: _menuController,
       curve: Curves.easeOut,
     );
 
-    _connectionStateSubscription =
-        _connectionService.stateChanges.listen(_handleConnectionStateChanged);
+    _connectionStateSubscription = _connectionService.stateChanges.listen(
+      _handleConnectionStateChanged,
+    );
 
     _loadLastSuccessfulConnection();
     _loadVersion();
@@ -623,9 +641,9 @@ class _MainNavigationScreenState extends State<MainNavigationScreen>
     });
 
     if (!result.success) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(result.message)),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(result.message)));
     }
   }
 
@@ -677,8 +695,8 @@ class _MainNavigationScreenState extends State<MainNavigationScreen>
 
   void _handleOpenDragUpdate(DragUpdateDetails details) {
     final delta = details.primaryDelta ?? 0;
-    _menuController.value =
-        (_menuController.value + (delta / _menuWidth)).clamp(0.0, 1.0);
+    _menuController.value = (_menuController.value + (delta / _menuWidth))
+        .clamp(0.0, 1.0);
   }
 
   void _handleOpenDragEnd(DragEndDetails details) {
@@ -698,8 +716,8 @@ class _MainNavigationScreenState extends State<MainNavigationScreen>
 
   void _handleCloseDragUpdate(DragUpdateDetails details) {
     final delta = details.primaryDelta ?? 0;
-    _menuController.value =
-        (_menuController.value + (delta / _menuWidth)).clamp(0.0, 1.0);
+    _menuController.value = (_menuController.value + (delta / _menuWidth))
+        .clamp(0.0, 1.0);
   }
 
   void _handleCloseDragEnd(DragEndDetails details) {
@@ -760,9 +778,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen>
       decoration: BoxDecoration(
         color: Colors.white.withValues(alpha: 0.10),
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(
-          color: Colors.white.withValues(alpha: 0.14),
-        ),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.14)),
       ),
       child: Row(
         children: [
@@ -828,73 +844,72 @@ class _MainNavigationScreenState extends State<MainNavigationScreen>
             primary: false,
             child: Column(
               children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 16, 8, 12),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        'MiSTer Companion',
-                        style: theme.textTheme.titleMedium?.copyWith(
-                          color: menuForeground,
-                        ),
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                    IconButton(
-                      tooltip: 'Hide menu',
-                      onPressed: _toggleMenu,
-                      style: IconButton.styleFrom(
-                        backgroundColor: const Color(0xFF8069B7),
-                        foregroundColor: const Color(0xFFD0BCFF),
-                      ),
-                      icon: const Icon(Icons.chevron_left),
-                    ),
-                  ],
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-                child: _buildConnectionStatus(context),
-              ),
-              if (_connectionService.isConnected ||
-                  _lastSuccessfulConnection != null)
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
-                  child: ListTile(
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    leading: _connectionActionBusy
-                        ? const SizedBox(
-                            width: 24,
-                            height: 24,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                              color: menuForeground,
-                            ),
-                          )
-                        : Icon(
-                            _connectionService.isConnected
-                                ? Icons.link_off_rounded
-                                : Icons.link_rounded,
+                  padding: const EdgeInsets.fromLTRB(16, 16, 8, 12),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          'MiSTer Companion',
+                          style: theme.textTheme.titleMedium?.copyWith(
                             color: menuForeground,
                           ),
-                    title: Text(
-                      _connectionService.isConnected ? 'Disconnect' : 'Connect',
-                      style: const TextStyle(color: menuForeground),
-                    ),
-                    enabled: !_connectionActionBusy,
-                    onTap: _connectionActionBusy
-                        ? null
-                        : _handleConnectionMenuAction,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: 'Hide menu',
+                        onPressed: _toggleMenu,
+                        style: IconButton.styleFrom(
+                          backgroundColor: const Color(0xFF8069B7),
+                          foregroundColor: const Color(0xFFD0BCFF),
+                        ),
+                        icon: const Icon(Icons.chevron_left),
+                      ),
+                    ],
                   ),
                 ),
-              Divider(
-                height: 1,
-                color: Colors.white.withValues(alpha: 0.18),
-              ),
-              ListView.builder(
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+                  child: _buildConnectionStatus(context),
+                ),
+                if (_connectionService.isConnected ||
+                    _lastSuccessfulConnection != null)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+                    child: ListTile(
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      leading: _connectionActionBusy
+                          ? const SizedBox(
+                              width: 24,
+                              height: 24,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: menuForeground,
+                              ),
+                            )
+                          : Icon(
+                              _connectionService.isConnected
+                                  ? Icons.link_off_rounded
+                                  : Icons.link_rounded,
+                              color: menuForeground,
+                            ),
+                      title: Text(
+                        _connectionService.isConnected
+                            ? 'Disconnect'
+                            : 'Connect',
+                        style: const TextStyle(color: menuForeground),
+                      ),
+                      enabled: !_connectionActionBusy,
+                      onTap: _connectionActionBusy
+                          ? null
+                          : _handleConnectionMenuAction,
+                    ),
+                  ),
+                Divider(height: 1, color: Colors.white.withValues(alpha: 0.18)),
+                ListView.builder(
                   shrinkWrap: true,
                   primary: false,
                   physics: const NeverScrollableScrollPhysics(),
@@ -905,8 +920,10 @@ class _MainNavigationScreenState extends State<MainNavigationScreen>
                     final selected = _selectedIndex == index;
 
                     return Padding(
-                      padding:
-                          const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 2,
+                      ),
                       child: ListTile(
                         contentPadding: const EdgeInsets.symmetric(
                           horizontal: 12,
@@ -918,10 +935,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen>
                         tileColor: selected
                             ? Colors.white.withValues(alpha: 0.16)
                             : null,
-                        leading: Icon(
-                          item.icon,
-                          color: menuForeground,
-                        ),
+                        leading: Icon(item.icon, color: menuForeground),
                         title: Text(
                           item.title,
                           maxLines: 2,
@@ -934,103 +948,99 @@ class _MainNavigationScreenState extends State<MainNavigationScreen>
                       ),
                     );
                   },
-              ),
-              Divider(
-                height: 1,
-                color: Colors.white.withValues(alpha: 0.18),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 12, 16, 6),
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: Text(
-                    'Theme',
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: Colors.white70,
+                ),
+                Divider(height: 1, color: Colors.white.withValues(alpha: 0.18)),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 6),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      'Theme',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: Colors.white70,
+                      ),
                     ),
                   ),
                 ),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
-                  decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(
-                      color: Colors.white.withValues(alpha: 0.16),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    decoration: BoxDecoration(
+                      color: Colors.white.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                        color: Colors.white.withValues(alpha: 0.16),
+                      ),
                     ),
-                  ),
-                  child: DropdownButtonHideUnderline(
-                    child: DropdownButton<ThemeMode>(
-                      value: _themeMode,
-                      isExpanded: true,
-                      dropdownColor: theme.colorScheme.primary,
-                      iconEnabledColor: menuForeground,
-                      style: const TextStyle(color: menuForeground),
-                      items: const [
-                        DropdownMenuItem(
-                          value: ThemeMode.system,
-                          child: Text(
-                            'Automatic',
-                            style: TextStyle(color: menuForeground),
-                          ),
-                        ),
-                        DropdownMenuItem(
-                          value: ThemeMode.light,
-                          child: Text(
-                            'Light',
-                            style: TextStyle(color: menuForeground),
-                          ),
-                        ),
-                        DropdownMenuItem(
-                          value: ThemeMode.dark,
-                          child: Text(
-                            'Dark',
-                            style: TextStyle(color: menuForeground),
-                          ),
-                        ),
-                      ],
-                      selectedItemBuilder: (context) => [
-                        for (final mode in const [
-                          ThemeMode.system,
-                          ThemeMode.light,
-                          ThemeMode.dark,
-                        ])
-                          Align(
-                            alignment: Alignment.centerLeft,
+                    child: DropdownButtonHideUnderline(
+                      child: DropdownButton<ThemeMode>(
+                        value: _themeMode,
+                        isExpanded: true,
+                        dropdownColor: theme.colorScheme.primary,
+                        iconEnabledColor: menuForeground,
+                        style: const TextStyle(color: menuForeground),
+                        items: const [
+                          DropdownMenuItem(
+                            value: ThemeMode.system,
                             child: Text(
-                              _themeLabel(mode),
-                              style: const TextStyle(color: menuForeground),
+                              'Automatic',
+                              style: TextStyle(color: menuForeground),
                             ),
                           ),
-                      ],
-                      onChanged: (value) {
-                        if (value != null) {
-                          _setThemeMode(value);
-                        }
-                      },
+                          DropdownMenuItem(
+                            value: ThemeMode.light,
+                            child: Text(
+                              'Light',
+                              style: TextStyle(color: menuForeground),
+                            ),
+                          ),
+                          DropdownMenuItem(
+                            value: ThemeMode.dark,
+                            child: Text(
+                              'Dark',
+                              style: TextStyle(color: menuForeground),
+                            ),
+                          ),
+                        ],
+                        selectedItemBuilder: (context) => [
+                          for (final mode in const [
+                            ThemeMode.system,
+                            ThemeMode.light,
+                            ThemeMode.dark,
+                          ])
+                            Align(
+                              alignment: Alignment.centerLeft,
+                              child: Text(
+                                _themeLabel(mode),
+                                style: const TextStyle(color: menuForeground),
+                              ),
+                            ),
+                        ],
+                        onChanged: (value) {
+                          if (value != null) {
+                            _setThemeMode(value);
+                          }
+                        },
+                      ),
                     ),
                   ),
                 ),
-              ),
-              Divider(
-                height: 1,
-                color: Colors.white.withValues(alpha: 0.18),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 10, 16, 16),
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: Text(
-                    _versionLabel.isEmpty ? 'Loading version...' : _versionLabel,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: Colors.white70,
+                Divider(height: 1, color: Colors.white.withValues(alpha: 0.18)),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 10, 16, 16),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      _versionLabel.isEmpty
+                          ? 'Loading version...'
+                          : _versionLabel,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: Colors.white70,
+                      ),
                     ),
                   ),
                 ),
-              ),
               ],
             ),
           ),
@@ -1106,10 +1116,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen>
           child: Stack(
             children: [
               Positioned.fill(
-                child: IndexedStack(
-                  index: _selectedIndex,
-                  children: _screens,
-                ),
+                child: IndexedStack(index: _selectedIndex, children: _screens),
               ),
               if (_menuController.value == 0) _buildLeftEdgeSwipeZone(),
               if (_menuController.value > 0)

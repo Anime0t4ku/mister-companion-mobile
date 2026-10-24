@@ -11,10 +11,7 @@ class ConnectionResult {
   final bool success;
   final String message;
 
-  const ConnectionResult({
-    required this.success,
-    required this.message,
-  });
+  const ConnectionResult({required this.success, required this.message});
 }
 
 class StreamedCommandResult {
@@ -33,10 +30,7 @@ class BatchUploadItem {
   final String remotePath;
   final List<int> bytes;
 
-  const BatchUploadItem({
-    required this.remotePath,
-    required this.bytes,
-  });
+  const BatchUploadItem({required this.remotePath, required this.bytes});
 }
 
 class BatchUploadResult {
@@ -88,7 +82,9 @@ class ConnectionService {
   static const Duration _backgroundMonitorInterval = Duration(seconds: 15);
 
   static const Duration _resumeGracePeriod = Duration(seconds: 30);
-  static const Duration _backgroundDisconnectGracePeriod = Duration(minutes: 15);
+  static const Duration _backgroundDisconnectGracePeriod = Duration(
+    minutes: 15,
+  );
 
   int _activeOperations = 0;
 
@@ -248,6 +244,22 @@ class ConnectionService {
     if (_activeOperations > 0) {
       _activeOperations -= 1;
     }
+  }
+
+  /// Dedicated, tracked job session; file browsing never owns the control connection.
+  Future<T> withSftp<T>(Future<T> Function(SftpClient sftp) action) {
+    return _runTrackedOperation(() async {
+      final client = await _openJobClient();
+      if (client == null) throw StateError('Connect to MiSTer first.');
+      SftpClient? sftp;
+      try {
+        sftp = await client.sftp();
+        return await action(sftp);
+      } finally {
+        await _closeSftpSafely(sftp);
+        await _cleanupClient(client);
+      }
+    });
   }
 
   Future<T> _runTrackedOperation<T>(Future<T> Function() action) async {
@@ -444,11 +456,7 @@ class ConnectionService {
       _lastUsername = username;
       _lastPassword = password;
 
-      _setConnected(
-        client: client,
-        host: host,
-        name: name,
-      );
+      _setConnected(client: client, host: host, name: name);
 
       unawaited(syncForegroundConnection());
 
@@ -462,16 +470,14 @@ class ConnectionService {
       if (_isIosNoRouteToHost(e)) {
         return const ConnectionResult(
           success: false,
-          message: 'Unable to reach your MiSTer. Make sure MiSTer Companion '
+          message:
+              'Unable to reach your MiSTer. Make sure MiSTer Companion '
               'has Local Network access enabled in iOS Settings and that your '
               'iPhone and MiSTer are on the same network.',
         );
       }
 
-      return ConnectionResult(
-        success: false,
-        message: 'Connection failed: $e',
-      );
+      return ConnectionResult(success: false, message: 'Connection failed: $e');
     }
   }
 
@@ -522,17 +528,11 @@ class ConnectionService {
         final result = await client.run(command);
         final output = utf8.decode(result).trim();
 
-        return ConnectionResult(
-          success: true,
-          message: output,
-        );
+        return ConnectionResult(success: true, message: output);
       } catch (e) {
         _handleClientError(e, client);
 
-        return ConnectionResult(
-          success: false,
-          message: 'Command failed: $e',
-        );
+        return ConnectionResult(success: false, message: 'Command failed: $e');
       }
     });
   }
@@ -639,16 +639,20 @@ class ConnectionService {
         await stderrSub.cancel();
 
         if (stdoutLineBuffer.isNotEmpty) {
-          final tail =
-              stdoutLineBuffer.toString().replaceAll('\r', '').trimRight();
+          final tail = stdoutLineBuffer
+              .toString()
+              .replaceAll('\r', '')
+              .trimRight();
           if (tail.isNotEmpty) {
             onStdoutLine?.call(tail);
           }
         }
 
         if (stderrLineBuffer.isNotEmpty) {
-          final tail =
-              stderrLineBuffer.toString().replaceAll('\r', '').trimRight();
+          final tail = stderrLineBuffer
+              .toString()
+              .replaceAll('\r', '')
+              .trimRight();
           if (tail.isNotEmpty) {
             onStderrLine?.call(tail);
           }
@@ -663,8 +667,8 @@ class ConnectionService {
           error: stderrBuffer.toString().trim().isNotEmpty
               ? stderrBuffer.toString().trim()
               : (exitCode == null && exitSignal != null
-                  ? 'Process ended with signal: ${exitSignal.signalName}'
-                  : ''),
+                    ? 'Process ended with signal: ${exitSignal.signalName}'
+                    : ''),
         );
       } catch (e) {
         _handleClientError(e, client);
@@ -703,10 +707,7 @@ class ConnectionService {
       } catch (e) {
         _handleClientError(e, client);
 
-        return ConnectionResult(
-          success: false,
-          message: 'Reboot failed: $e',
-        );
+        return ConnectionResult(success: false, message: 'Reboot failed: $e');
       }
     });
   }
@@ -754,7 +755,8 @@ class ConnectionService {
 
         final remoteFile = await sftp.open(
           remotePath,
-          mode: SftpFileOpenMode.create |
+          mode:
+              SftpFileOpenMode.create |
               SftpFileOpenMode.truncate |
               SftpFileOpenMode.write,
         );
@@ -774,10 +776,7 @@ class ConnectionService {
           message: 'Uploaded to $remotePath',
         );
       } catch (e) {
-        return ConnectionResult(
-          success: false,
-          message: 'Upload failed: $e',
-        );
+        return ConnectionResult(success: false, message: 'Upload failed: $e');
       } finally {
         await _closeSftpSafely(sftp);
         await _cleanupClient(jobClient);
@@ -819,7 +818,8 @@ class ConnectionService {
 
         final remoteFile = await sftp.open(
           remotePath,
-          mode: SftpFileOpenMode.create |
+          mode:
+              SftpFileOpenMode.create |
               SftpFileOpenMode.truncate |
               SftpFileOpenMode.write,
         );
@@ -837,10 +837,7 @@ class ConnectionService {
           message: 'Uploaded to $remotePath',
         );
       } catch (e) {
-        return ConnectionResult(
-          success: false,
-          message: 'Upload failed: $e',
-        );
+        return ConnectionResult(success: false, message: 'Upload failed: $e');
       } finally {
         await _closeSftpSafely(sftp);
         await _cleanupClient(jobClient);
@@ -924,7 +921,8 @@ class ConnectionService {
           try {
             remoteFile = await sftp.open(
               item.remotePath,
-              mode: SftpFileOpenMode.create |
+              mode:
+                  SftpFileOpenMode.create |
                   SftpFileOpenMode.truncate |
                   SftpFileOpenMode.write,
             );
@@ -990,16 +988,10 @@ class ConnectionService {
         sftp = await client.sftp();
         await sftp.remove(remotePath);
 
-        return ConnectionResult(
-          success: true,
-          message: 'Removed $remotePath',
-        );
+        return ConnectionResult(success: true, message: 'Removed $remotePath');
       } catch (e) {
         _handleClientError(e, client);
-        return ConnectionResult(
-          success: false,
-          message: 'Remove failed: $e',
-        );
+        return ConnectionResult(success: false, message: 'Remove failed: $e');
       } finally {
         await _closeSftpSafely(sftp);
       }
@@ -1124,7 +1116,6 @@ class ConnectionService {
       } catch (_) {}
     }
   }
-
 
   Future<ConnectionResult> validateOrReconnect() async {
     final client = _client;

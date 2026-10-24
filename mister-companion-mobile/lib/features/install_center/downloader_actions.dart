@@ -9,7 +9,6 @@ class DownloaderDatabase {
   const DownloaderDatabase(this.id, this.url);
 }
 
-
 class DownloaderInstallState {
   final bool installed;
   final bool recognized;
@@ -50,37 +49,110 @@ class DownloaderActions {
     'theypsilon/RetroAchievementsDB_MiSTer',
     'https://raw.githubusercontent.com/theypsilon/RetroAchievementsDB_MiSTer/db/db.json.zip',
   );
-  static const threeSArm = DownloaderDatabase('MultiDatabases/3s-arm', 'https://raw.githubusercontent.com/theypsilon/MultiDatabases_MiSTer/db/3s-arm/db.json');
-  static const dreamster = DownloaderDatabase('MultiDatabases/dreamster', 'https://raw.githubusercontent.com/theypsilon/MultiDatabases_MiSTer/db/dreamster/db.json');
-  static const duke3d = DownloaderDatabase('MultiDatabases/duke3d', 'https://raw.githubusercontent.com/theypsilon/MultiDatabases_MiSTer/db/duke3d/db.json');
-  static const megaVgmDrive = DownloaderDatabase('MultiDatabases/megavgmdrive', 'https://raw.githubusercontent.com/theypsilon/MultiDatabases_MiSTer/db/megavgmdrive/db.json');
-  static const misterQuake = DownloaderDatabase('MultiDatabases/mister-quake', 'https://raw.githubusercontent.com/theypsilon/MultiDatabases_MiSTer/db/mister-quake/db.json');
-  static const mms2Gb = DownloaderDatabase('MultiDatabases/mms2-gb', 'https://raw.githubusercontent.com/theypsilon/MultiDatabases_MiSTer/db/mms2-gb/db.json');
-  static const paprium = DownloaderDatabase('MultiDatabases/paprium', 'https://raw.githubusercontent.com/theypsilon/MultiDatabases_MiSTer/db/paprium/db.json');
-  static const sonicMania = DownloaderDatabase('MultiDatabases/sonic-mania', 'https://raw.githubusercontent.com/theypsilon/MultiDatabases_MiSTer/db/sonic-mania/db.json');
-  static const physicalDisc = DownloaderDatabase('MultiDatabases/physical-disc', 'https://raw.githubusercontent.com/theypsilon/MultiDatabases_MiSTer/db/physical-disc/db.json');
-  static const misterFin = DownloaderDatabase('MultiDatabases/misterfin', 'https://raw.githubusercontent.com/theypsilon/MultiDatabases_MiSTer/db/misterfin/db.json.zip');
+  static const threeSArm = DownloaderDatabase(
+    'MultiDatabases/3s-arm',
+    'https://raw.githubusercontent.com/theypsilon/MultiDatabases_MiSTer/db/3s-arm/db.json',
+  );
+  static const dreamster = DownloaderDatabase(
+    'MultiDatabases/dreamster',
+    'https://raw.githubusercontent.com/theypsilon/MultiDatabases_MiSTer/db/dreamster/db.json',
+  );
+  static const duke3d = DownloaderDatabase(
+    'MultiDatabases/duke3d',
+    'https://raw.githubusercontent.com/theypsilon/MultiDatabases_MiSTer/db/duke3d/db.json',
+  );
+  static const megaVgmDrive = DownloaderDatabase(
+    'MultiDatabases/megavgmdrive',
+    'https://raw.githubusercontent.com/theypsilon/MultiDatabases_MiSTer/db/megavgmdrive/db.json',
+  );
+  static const misterQuake = DownloaderDatabase(
+    'MultiDatabases/mister-quake',
+    'https://raw.githubusercontent.com/theypsilon/MultiDatabases_MiSTer/db/mister-quake/db.json',
+  );
+  static const mms2Gb = DownloaderDatabase(
+    'MultiDatabases/mms2-gb',
+    'https://raw.githubusercontent.com/theypsilon/MultiDatabases_MiSTer/db/mms2-gb/db.json',
+  );
+  static const paprium = DownloaderDatabase(
+    'MultiDatabases/paprium',
+    'https://raw.githubusercontent.com/theypsilon/MultiDatabases_MiSTer/db/paprium/db.json',
+  );
+  static const sonicMania = DownloaderDatabase(
+    'MultiDatabases/sonic-mania',
+    'https://raw.githubusercontent.com/theypsilon/MultiDatabases_MiSTer/db/sonic-mania/db.json',
+  );
+  static const physicalDisc = DownloaderDatabase(
+    'MultiDatabases/physical-disc',
+    'https://raw.githubusercontent.com/theypsilon/MultiDatabases_MiSTer/db/physical-disc/db.json',
+  );
+  static const misterEmby = DownloaderDatabase(
+    'freemchr/misteremby',
+    'https://raw.githubusercontent.com/freemchr/MiSTerEmby/db/db.json',
+  );
+  static const misterFin = DownloaderDatabase(
+    'MultiDatabases/misterfin',
+    'https://raw.githubusercontent.com/theypsilon/MultiDatabases_MiSTer/db/misterfin/db.json.zip',
+  );
   static const misterMonitor = DownloaderDatabase(
     'chipster6502/MiSTer_monitor_DB',
     'https://raw.githubusercontent.com/chipster6502/MiSTer_monitor_DB/db/db.json.zip',
   );
-  static const userProfiles = DownloaderDatabase('BertSVG/MiSTer_FPGA_User_Profiles', 'https://raw.githubusercontent.com/BertSVG/MiSTer_FPGA_User_Profiles/db/db.json.zip');
-  static const solarus = DownloaderDatabase('MultiDatabases/solarus', 'https://raw.githubusercontent.com/theypsilon/MultiDatabases_MiSTer/db/solarus/db.json');
-  static const collectionLauncher = DownloaderDatabase('MultiDatabases/collection-launcher', 'https://raw.githubusercontent.com/theypsilon/MultiDatabases_MiSTer/db/collection-launcher/db.json');
-  static const misterHiFi = DownloaderDatabase('MultiDatabases/mister-hifi', 'https://raw.githubusercontent.com/theypsilon/MultiDatabases_MiSTer/db/mister-hifi/db.json');
-  static const discTools = DownloaderDatabase('MultiDatabases/disc-tools', 'https://raw.githubusercontent.com/theypsilon/MultiDatabases_MiSTer/db/disc-tools/db.json');
-  static const misterDvd = DownloaderDatabase('MultiDatabases/mister-dvd', 'https://raw.githubusercontent.com/theypsilon/MultiDatabases_MiSTer/db/mister-dvd/db.json');
-  static const dvdPlayer = DownloaderDatabase('MultiDatabases/dvd-player', 'https://raw.githubusercontent.com/theypsilon/MultiDatabases_MiSTer/db/dvd-player/db.json');
+  static const userProfiles = DownloaderDatabase(
+    'BertSVG/MiSTer_FPGA_User_Profiles',
+    'https://raw.githubusercontent.com/BertSVG/MiSTer_FPGA_User_Profiles/db/db.json.zip',
+  );
+  static const solarus = DownloaderDatabase(
+    'MultiDatabases/solarus',
+    'https://raw.githubusercontent.com/theypsilon/MultiDatabases_MiSTer/db/solarus/db.json',
+  );
+  static const collectionLauncher = DownloaderDatabase(
+    'MultiDatabases/collection-launcher',
+    'https://raw.githubusercontent.com/theypsilon/MultiDatabases_MiSTer/db/collection-launcher/db.json',
+  );
+  static const misterHiFi = DownloaderDatabase(
+    'MultiDatabases/mister-hifi',
+    'https://raw.githubusercontent.com/theypsilon/MultiDatabases_MiSTer/db/mister-hifi/db.json',
+  );
+  static const discTools = DownloaderDatabase(
+    'MultiDatabases/disc-tools',
+    'https://raw.githubusercontent.com/theypsilon/MultiDatabases_MiSTer/db/disc-tools/db.json',
+  );
+  static const misterDvd = DownloaderDatabase(
+    'MultiDatabases/mister-dvd',
+    'https://raw.githubusercontent.com/theypsilon/MultiDatabases_MiSTer/db/mister-dvd/db.json',
+  );
+  static const dvdPlayer = DownloaderDatabase(
+    'MultiDatabases/dvd-player',
+    'https://raw.githubusercontent.com/theypsilon/MultiDatabases_MiSTer/db/dvd-player/db.json',
+  );
   static const misterzineFrontend = DownloaderDatabase(
     'misterzine',
     'https://github.com/matijaerceg/misterzine-on-device/releases/latest/download/misterzine.json.zip',
   );
 
   static const managedDatabases = <DownloaderDatabase>[
-    threeSArm, dreamster, duke3d, megaVgmDrive, misterQuake, mms2Gb,
-    paprium, sonicMania, physicalDisc, misterFin, misterMonitor, userProfiles,
+    threeSArm,
+    dreamster,
+    duke3d,
+    megaVgmDrive,
+    misterQuake,
+    mms2Gb,
+    paprium,
+    sonicMania,
+    physicalDisc,
+    misterFin,
+    misterMonitor,
+    userProfiles,
     solarus,
-    collectionLauncher, misterHiFi, discTools, misterDvd, dvdPlayer, misterzineFrontend, retroAchievements, zaparoo,
+    misterEmby,
+    collectionLauncher,
+    misterHiFi,
+    discTools,
+    misterDvd,
+    dvdPlayer,
+    misterzineFrontend,
+    retroAchievements,
+    zaparoo,
   ];
 
   final ConnectionService connectionService;
@@ -96,7 +168,8 @@ class DownloaderActions {
         'else /media/fat/downloader.sh $args; fi';
   }
 
-  String get _iniFiles => '/media/fat/downloader.ini /media/fat/downloader_*.ini';
+  String get _iniFiles =>
+      '/media/fat/downloader.ini /media/fat/downloader_*.ini';
 
   Future<List<String>> _sectionLocations(DownloaderDatabase database) async {
     final header = _quote('[${database.id}]');
@@ -104,14 +177,21 @@ class DownloaderActions {
       "for f in $_iniFiles; do [ -f \"\$f\" ] || continue; "
       "awk -v h=$header '{ line=\$0; sub(/^[ \\t]+/,\"\",line); if (index(line,h)==1 && (length(line)==length(h) || substr(line,length(h)+1,1) ~ /[ \\t;#]/)) print FILENAME }' \"\$f\"; done",
     );
-    final locations = result.message.split(RegExp(r'[\r\n]+')).map((e) => e.trim()).where((e) => e.startsWith('/media/fat/')).toList();
+    final locations = result.message
+        .split(RegExp(r'[\r\n]+'))
+        .map((e) => e.trim())
+        .where((e) => e.startsWith('/media/fat/'))
+        .toList();
     if (locations.length > 1) {
-      throw Exception("The Downloader database '${database.id}' is registered more than once. Remove the duplicate section before continuing:\n${locations.map((e) => '- $e').join('\n')}");
+      throw Exception(
+        "The Downloader database '${database.id}' is registered more than once. Remove the duplicate section before continuing:\n${locations.map((e) => '- $e').join('\n')}",
+      );
     }
     return locations;
   }
 
-  Future<bool> isConfigured(DownloaderDatabase database) async => (await _sectionLocations(database)).isNotEmpty;
+  Future<bool> isConfigured(DownloaderDatabase database) async =>
+      (await _sectionLocations(database)).isNotEmpty;
 
   Future<Map<String, DownloaderConfigurationState>> configurationStates(
     List<DownloaderDatabase> databases,
@@ -134,9 +214,11 @@ class DownloaderActions {
 
     final result = await connectionService.runCommand(commands.join('; '));
     if (!result.success) {
-      throw Exception(result.message.isNotEmpty
-          ? result.message
-          : 'Unable to inspect Downloader configuration.');
+      throw Exception(
+        result.message.isNotEmpty
+            ? result.message
+            : 'Unable to inspect Downloader configuration.',
+      );
     }
 
     final counts = <String, int>{};
@@ -155,7 +237,10 @@ class DownloaderActions {
     };
   }
 
-  Future<void> ensureConfigured(DownloaderDatabase database, {String? filter}) async {
+  Future<void> ensureConfigured(
+    DownloaderDatabase database, {
+    String? filter,
+  }) async {
     final locations = await _sectionLocations(database);
     final filterLine = filter == null ? '' : 'filter = $filter\n';
     final section = '[${database.id}]\ndb_url = ${database.url}\n$filterLine';
@@ -197,8 +282,7 @@ class DownloaderActions {
       allowMissing: locations.isEmpty,
     );
     final filterLine = filter == null ? '' : 'filter = $filter\n';
-    final section =
-        '[${database.id}]\ndb_url = ${database.url}\n$filterLine';
+    final section = '[${database.id}]\ndb_url = ${database.url}\n$filterLine';
     await _writeConfigurationFile(
       path,
       _updateSection(original, database, section),
@@ -243,8 +327,8 @@ class DownloaderActions {
     final encoded = output == presentMarker
         ? ''
         : output
-            .substring(presentMarker.length + 1)
-            .replaceAll(RegExp(r'\s+'), '');
+              .substring(presentMarker.length + 1)
+              .replaceAll(RegExp(r'\s+'), '');
     try {
       return utf8.decode(base64.decode(encoded), allowMalformed: true);
     } catch (_) {
@@ -271,16 +355,15 @@ class DownloaderActions {
     DownloaderDatabase database,
     String section,
   ) {
-    final current = contents
-        .replaceAll('\r\n', '\n')
-        .replaceAll('\r', '\n');
+    final current = contents.replaceAll('\r\n', '\n').replaceAll('\r', '\n');
     final lines = current.split('\n');
     final wanted = database.id.toLowerCase();
     int? start;
     var end = lines.length;
     for (var index = 0; index < lines.length; index++) {
-      final match = RegExp(r'^\s*\[([^\]]+)\](?:\s*[;#].*)?$')
-          .firstMatch(lines[index]);
+      final match = RegExp(
+        r'^\s*\[([^\]]+)\](?:\s*[;#].*)?$',
+      ).firstMatch(lines[index]);
       if (match == null) continue;
       if (start == null && match.group(1)!.trim().toLowerCase() == wanted) {
         start = index;
@@ -315,8 +398,7 @@ class DownloaderActions {
     if (match == null) return false;
     final parts = [for (var i = 1; i <= 3; i++) int.parse(match.group(i)!)];
     return parts[0] > 2 ||
-        (parts[0] == 2 &&
-            (parts[1] > 4 || (parts[1] == 4 && parts[2] >= 3)));
+        (parts[0] == 2 && (parts[1] > 4 || (parts[1] == 4 && parts[2] >= 3)));
   }
 
   Future<StreamedCommandResult> _runCheck(
@@ -355,9 +437,11 @@ class DownloaderActions {
     final result = await _runCheck(unique);
     if (!result.success) {
       if (_isUnsupported(result)) throw Exception(updateRequiredMessage);
-      throw Exception(result.error.isNotEmpty
-          ? result.error
-          : 'Downloader update check failed.');
+      throw Exception(
+        result.error.isNotEmpty
+            ? result.error
+            : 'Downloader update check failed.',
+      );
     }
     final output = '${result.output}\n${result.error}';
     final filteredChecks = RegExp(r'\d+\.\d+\.\d+').hasMatch(output);
@@ -390,7 +474,9 @@ class DownloaderActions {
     DownloaderDatabase database,
     void Function(String line)? onProgress,
   ) async =>
-      (await checkForUpdates([database], onProgress: onProgress))[database.id] ??
+      (await checkForUpdates([
+        database,
+      ], onProgress: onProgress))[database.id] ??
       false;
 
   Future<Map<String, DownloaderInstallState>> inspectInstallationStates(
@@ -418,9 +504,11 @@ class DownloaderActions {
     );
     if (!result.success) {
       if (_isUnsupported(result)) throw Exception(updateRequiredMessage);
-      throw Exception(result.error.isNotEmpty
-          ? result.error
-          : 'Downloader installation check failed.');
+      throw Exception(
+        result.error.isNotEmpty
+            ? result.error
+            : 'Downloader installation check failed.',
+      );
     }
 
     final output = '${result.output}\n${result.error}';
@@ -456,18 +544,23 @@ class DownloaderActions {
       final lowered = line.toLowerCase();
       final normalizedLine = lowered.replaceAll(RegExp(r'[^a-z0-9]+'), '');
       return aliases.any(lowered.contains) ||
-          (normalizedShort.isNotEmpty && normalizedLine.contains(normalizedShort));
+          (normalizedShort.isNotEmpty &&
+              normalizedLine.contains(normalizedShort));
     });
 
     if (index < 0 && !allowUnlabelledStatus) {
       return const DownloaderInstallState(installed: false, recognized: false);
     }
 
-    final text = (index < 0
-            ? lines
-            : lines.sublist(index, index + 8 < lines.length ? index + 8 : lines.length))
-        .join('\n')
-        .toLowerCase();
+    final text =
+        (index < 0
+                ? lines
+                : lines.sublist(
+                    index,
+                    index + 8 < lines.length ? index + 8 : lines.length,
+                  ))
+            .join('\n')
+            .toLowerCase();
     final notInstalled = [
       'not installed',
       "isn't installed",
@@ -476,18 +569,20 @@ class DownloaderActions {
       'no installed files',
       'installation missing',
     ].any(text.contains);
-    final installed = !notInstalled && [
-      'installed',
-      'up to date',
-      'up-to-date',
-      'up_to_date',
-      'current',
-      'update available',
-      'update_available',
-      'outdated',
-      'not up to date',
-      'needs update',
-    ].any(text.contains);
+    final installed =
+        !notInstalled &&
+        [
+          'installed',
+          'up to date',
+          'up-to-date',
+          'up_to_date',
+          'current',
+          'update available',
+          'update_available',
+          'outdated',
+          'not up to date',
+          'needs update',
+        ].any(text.contains);
 
     return DownloaderInstallState(
       installed: installed,
@@ -510,8 +605,9 @@ class DownloaderActions {
       for (final token in line.split('\t').skip(1)) {
         final separator = token.indexOf(':');
         if (separator < 0) continue;
-        fields[token.substring(0, separator).trim().toLowerCase()] =
-            token.substring(separator + 1).trim();
+        fields[token.substring(0, separator).trim().toLowerCase()] = token
+            .substring(separator + 1)
+            .trim();
       }
       final event = (fields['event'] ?? '').toLowerCase();
       final eventDatabase = (fields['db'] ?? '').toLowerCase();
@@ -538,37 +634,53 @@ class DownloaderActions {
       final lowered = line.toLowerCase();
       final normalizedLine = lowered.replaceAll(RegExp(r'[^a-z0-9]+'), '');
       return aliases.any(lowered.contains) ||
-          (normalizedShort.isNotEmpty && normalizedLine.contains(normalizedShort));
+          (normalizedShort.isNotEmpty &&
+              normalizedLine.contains(normalizedShort));
     });
     if (index < 0 && !allowUnlabelledStatus) {
       return (recognized: false, updateAvailable: false);
     }
-    final relevant = (index < 0
-            ? lines
-            : lines.sublist(
-                index,
-                index + 8 < lines.length ? index + 8 : lines.length,
-              ))
-        .join('\n')
-        .toLowerCase();
+    final relevant =
+        (index < 0
+                ? lines
+                : lines.sublist(
+                    index,
+                    index + 8 < lines.length ? index + 8 : lines.length,
+                  ))
+            .join('\n')
+            .toLowerCase();
     final needsUpdate = [
-      'update available', 'update_available', 'outdated', 'not up to date',
-      'needs update', 'needs to be updated', 'need to be updated',
+      'update available',
+      'update_available',
+      'outdated',
+      'not up to date',
+      'needs update',
+      'needs to be updated',
+      'need to be updated',
       'files to update',
     ].any(relevant.contains);
     final upToDate = [
-      'up to date', 'up-to-date', 'up_to_date', 'nothing to update',
-      'no updates needed', 'no files to update',
-      'all files are up to date', 'everything is up to date',
+      'up to date',
+      'up-to-date',
+      'up_to_date',
+      'nothing to update',
+      'no updates needed',
+      'no files to update',
+      'all files are up to date',
+      'everything is up to date',
     ].any(relevant.contains);
     return (recognized: needsUpdate || upToDate, updateAvailable: needsUpdate);
   }
 
-  Future<StreamedCommandResult> runOnly(DownloaderDatabase database, void Function(String line) onLogLine) async {
+  Future<StreamedCommandResult> runOnly(
+    DownloaderDatabase database,
+    void Function(String line) onLogLine,
+  ) async {
     await ensureConfigured(database);
     final result = await connectionService.runCommandStream(
       command: '${_command(['--run-only', database.id])} 2>&1',
-      onStdoutLine: onLogLine, onStderrLine: onLogLine,
+      onStdoutLine: onLogLine,
+      onStderrLine: onLogLine,
     );
     if (!result.success && _isUnsupported(result)) return _unsupportedResult();
     return result;
@@ -583,7 +695,9 @@ class DownloaderActions {
     List<DownloaderDatabase> databases,
     void Function(String line) onLogLine,
   ) async {
-    final ids = <String>{for (final database in databases) database.id}.toList();
+    final ids = <String>{
+      for (final database in databases) database.id,
+    }.toList();
     if (ids.isEmpty) {
       return const StreamedCommandResult(success: true, output: '', error: '');
     }
@@ -600,18 +714,27 @@ class DownloaderActions {
     DownloaderDatabase database,
     void Function(String line) onLogLine, {
     bool force = false,
-  }
-  ) async {
+  }) async {
     await ensureConfigured(database);
     final version = await _version();
     if (_supportsNativeUninstall(version)) {
       final result = await connectionService.runCommandStream(
-        command: '${_command(['--uninstall', database.id, if (force) '--force'])} 2>&1',
-        onStdoutLine: onLogLine, onStderrLine: onLogLine,
+        command:
+            '${_command(['--uninstall', database.id, if (force) '--force'])} 2>&1',
+        onStdoutLine: onLogLine,
+        onStderrLine: onLogLine,
       );
-      if (!result.success && _isUnsupported(result)) return _unsupportedResult();
-      if (!result.success && !force && _missingDrives('${result.output}\n${result.error}')) {
-        return const StreamedCommandResult(success: false, output: '', error: 'MISSING_DRIVES: Downloader found files on a drive that is not currently connected.');
+      if (!result.success && _isUnsupported(result))
+        return _unsupportedResult();
+      if (!result.success &&
+          !force &&
+          _missingDrives('${result.output}\n${result.error}')) {
+        return const StreamedCommandResult(
+          success: false,
+          output: '',
+          error:
+              'MISSING_DRIVES: Downloader found files on a drive that is not currently connected.',
+        );
       }
       return result;
     }
@@ -621,13 +744,20 @@ class DownloaderActions {
     final ini = locations.isEmpty ? downloaderIni : locations.single;
     final backup = '$ini.mister_companion_backup';
     final header = _quote('[${database.id}]');
-    final script = "cp ${_quote(ini)} ${_quote(backup)} && awk -v h=$header 'BEGIN{t=0} /^[ \\t]*\\[/{if(t)print \"filter = !all\"; line=\$0; sub(/^[ \\t]+/,\"\",line); t=(index(line,h)==1 && (length(line)==length(h) || substr(line,length(h)+1,1) ~ /[ \\t;#]/))} !(t && /^[ \\t]*filter[ \\t]*=/){print} END{if(t)print \"filter = !all\"}' ${_quote(backup)} > ${_quote(ini)} && ${_command(['--run-only', database.id])} 2>&1";
-    final result = await connectionService.runCommandStream(command: script, onStdoutLine: onLogLine, onStderrLine: onLogLine);
+    final script =
+        "cp ${_quote(ini)} ${_quote(backup)} && awk -v h=$header 'BEGIN{t=0} /^[ \\t]*\\[/{if(t)print \"filter = !all\"; line=\$0; sub(/^[ \\t]+/,\"\",line); t=(index(line,h)==1 && (length(line)==length(h) || substr(line,length(h)+1,1) ~ /[ \\t;#]/))} !(t && /^[ \\t]*filter[ \\t]*=/){print} END{if(t)print \"filter = !all\"}' ${_quote(backup)} > ${_quote(ini)} && ${_command(['--run-only', database.id])} 2>&1";
+    final result = await connectionService.runCommandStream(
+      command: script,
+      onStdoutLine: onLogLine,
+      onStderrLine: onLogLine,
+    );
     if (result.success) {
       await removeSection(database);
       await connectionService.runCommand('rm -f ${_quote(backup)}');
     } else {
-      await connectionService.runCommand('test -f ${_quote(backup)} && mv -f ${_quote(backup)} ${_quote(ini)}');
+      await connectionService.runCommand(
+        'test -f ${_quote(backup)} && mv -f ${_quote(backup)} ${_quote(ini)}',
+      );
       if (_isUnsupported(result)) return _unsupportedResult();
     }
     return result;
@@ -637,21 +767,46 @@ class DownloaderActions {
     final locations = await _sectionLocations(database);
     for (final path in locations.toSet()) {
       final id = database.id.replaceAll('/', r'\/');
-      await connectionService.runCommand("awk 'BEGIN{s=0} /^[ \\t]*\\[/{line=\$0; sub(/^[ \\t]*/,\"\",line); s=(line ~ /^\\[$id\\]([ \\t;#]|\$)/)} !s{print}' ${_quote(path)} > ${_quote('$path.tmp')} && mv ${_quote('$path.tmp')} ${_quote(path)}");
+      await connectionService.runCommand(
+        "awk 'BEGIN{s=0} /^[ \\t]*\\[/{line=\$0; sub(/^[ \\t]*/,\"\",line); s=(line ~ /^\\[$id\\]([ \\t;#]|\$)/)} !s{print}' ${_quote(path)} > ${_quote('$path.tmp')} && mv ${_quote('$path.tmp')} ${_quote(path)}",
+      );
     }
   }
 
   bool _missingDrives(String text) {
     final low = text.toLowerCase().replaceAll('_', ' ').replaceAll('-', ' ');
-    return ['unconnected drive', 'disconnected drive', 'drive is not connected', 'missing drive', 'unavailable drive', 'not currently connected'].any(low.contains) &&
+    return [
+          'unconnected drive',
+          'disconnected drive',
+          'drive is not connected',
+          'missing drive',
+          'unavailable drive',
+          'not currently connected',
+        ].any(low.contains) &&
         ['drive', 'storage', 'usb', 'external'].any(low.contains);
   }
 
   bool _isUnsupported(StreamedCommandResult result) {
     final text = '${result.output}\n${result.error}'.toLowerCase();
-    return ['unrecognized', 'unknown option', 'invalid option', 'no such option', 'not recognized'].any(text.contains) &&
-        ['run-only', '--check', '--version', '--uninstall', '--force'].any(text.contains);
+    return [
+          'unrecognized',
+          'unknown option',
+          'invalid option',
+          'no such option',
+          'not recognized',
+        ].any(text.contains) &&
+        [
+          'run-only',
+          '--check',
+          '--version',
+          '--uninstall',
+          '--force',
+        ].any(text.contains);
   }
 
-  StreamedCommandResult _unsupportedResult() => const StreamedCommandResult(success: false, output: '', error: updateRequiredMessage);
+  StreamedCommandResult _unsupportedResult() => const StreamedCommandResult(
+    success: false,
+    output: '',
+    error: updateRequiredMessage,
+  );
 }

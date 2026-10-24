@@ -1,0 +1,1848 @@
+import '../widgets/remote_daemon_panels.dart';
+import 'script_task_log_screen.dart';
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:flutter/material.dart';
+import 'package:file_picker/file_picker.dart';
+
+import '../main.dart';
+import '../services/connection_service.dart';
+import '../services/bluebridge_service.dart';
+import '../services/remote_service.dart';
+
+class BlueBridgeScreen extends StatefulWidget {
+  const BlueBridgeScreen({
+    super.key,
+    this.connection,
+    this.service,
+    this.remoteService,
+  });
+  final ConnectionService? connection;
+  final BlueBridgeService? service;
+  final RemoteService? remoteService;
+  @override
+  State<BlueBridgeScreen> createState() => _BlueBridgeScreenState();
+}
+
+class _BlueBridgeScreenState extends State<BlueBridgeScreen>
+    with WidgetsBindingObserver {
+  late final connection = widget.connection ?? ConnectionService.instance;
+  late BlueBridgeService service =
+      widget.service ?? BlueBridgeService(connection);
+  late final RemoteService remote =
+      widget.remoteService ?? RemoteService(connectionService: connection);
+  RemoteDaemonStatus? daemonStatus;
+  bool daemonChecking = false, daemonCommand = false;
+  StreamSubscription<void>? subscription;
+  Timer? timer;
+  DateTime lastPoll = DateTime.fromMillisecondsSinceEpoch(0);
+  String? connectionIssue;
+  bool backgroundBusy = false;
+  Completer<void>? backgroundDone;
+  final statusView = ValueNotifier<Map<String, dynamic>>({});
+  final captureView = ValueNotifier<Map<String, dynamic>>({});
+  final diagnosticsView = ValueNotifier<Map<String, dynamic>>({});
+  String editorSection = 'Mapping';
+  String controllerSearch = '';
+  int? mappingFocus;
+  final mappingKeys = <int, GlobalKey>{};
+  final scroll = ScrollController();
+  bool busy = false,
+      dirty = false,
+      foreground = true,
+      testing = false,
+      diagnosticsVisible = false;
+  String message = '', section = 'Overview', configuration = 'preserve';
+  List<Map<String, dynamic>> adapters = [],
+      controllers = [],
+      profiles = [],
+      blocked = [];
+  Map<String, dynamic> status = {},
+      profile = {},
+      profileMeta = {},
+      capture = {},
+      diagnostics = {},
+      release = {};
+  int controller = -1,
+      profileIndex = 0,
+      identityTarget = -1,
+      rumbleStrength = 128;
+  final name = TextEditingController();
+  final outputs = [
+    'MiSTer',
+    'XInput',
+    'Generic HID',
+    'Nintendo Switch',
+    'Xbox 360 (Console)',
+  ];
+  List<String> get labels =>
+      ((profileMeta['labels'] as List?) ??
+              List.generate(26, (i) => 'Button ${i + 1}'))
+          .map((e) => '$e')
+          .toList();
+  bool get active => TabActivation.selectedIndex.value == 9 && foreground;
+  bool get multi => status['multi_controller'] == true;
+  bool get live => controllers.any(
+    (c) => c['index'] == controller && c['connected'] == true,
+  );
+  List<int> get physical {
+    var mask =
+        (bbMap(profileMeta['capabilities'])['buttons'] as num?)?.toInt() ??
+        67108863;
+    if (live && status['button_capabilities'] is num)
+      mask &= (status['button_capabilities'] as num).toInt();
+    return [
+      for (var i = 0; i < labels.length; i++)
+        if (mask & (1 << i) != 0) i,
+    ];
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    TabActivation.selectedIndex.addListener(activated);
+    subscription = connection.stateChanges.listen((_) {
+      if (!mounted) return;
+      stopCapture();
+      service.close();
+      if (!busy) service = BlueBridgeService(connection);
+      setState(() {
+        adapters = [];
+        controllers = [];
+        profiles = [];
+        profile = {};
+        status = {};
+        daemonStatus = null;
+        section = 'Overview';
+        release = {};
+        dirty = false;
+        controller = -1;
+      });
+      if (active && connection.isConnected && !busy) unawaited(refresh());
+    });
+    timer = Timer.periodic(const Duration(milliseconds: 150), (_) {
+      if (active &&
+          connection.isConnected &&
+          !busy &&
+          !backgroundBusy &&
+          !daemonChecking &&
+          !daemonCommand &&
+          daemonStatus?.ready == true) {
+        if (testing) {
+          unawaited(pollTester());
+        } else if (DateTime.now().difference(lastPoll).inMilliseconds >= 2000) {
+          lastPoll = DateTime.now();
+          if (diagnosticsVisible) {
+            unawaited(pollDiagnostics());
+          } else {
+            unawaited(poll());
+          }
+        }
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    final closingService = service;
+    if (testing) {
+      testing = false;
+      unawaited(
+        closingService
+            .api('capture/stop', payload: {})
+            .catchError((Object _) => <String, dynamic>{})
+            .whenComplete(closingService.close),
+      );
+    } else {
+      closingService.close();
+    }
+    timer?.cancel();
+    subscription?.cancel();
+    TabActivation.selectedIndex.removeListener(activated);
+    WidgetsBinding.instance.removeObserver(this);
+    name.dispose();
+    scroll.dispose();
+    statusView.dispose();
+    captureView.dispose();
+    diagnosticsView.dispose();
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    foreground = state == AppLifecycleState.resumed;
+    if (!foreground)
+      stopCapture();
+    else
+      activated();
+  }
+
+  void activated() {
+    if (!active) {
+      stopCapture();
+      return;
+    }
+    if (connection.isConnected && !busy) unawaited(refresh());
+  }
+
+  void stopCapture() {
+    if (!testing) return;
+    testing = false;
+    final current = service;
+    unawaited(
+      current
+          .api('capture/stop', payload: {})
+          .catchError((Object _) => <String, dynamic>{}),
+    );
+  }
+
+  Future<void> run(Future<void> Function() work, {bool quiet = false}) async {
+    if (!mounted || !connection.isConnected) return;
+    if (quiet) {
+      if (busy || backgroundBusy) return;
+      backgroundBusy = true;
+      backgroundDone = Completer<void>();
+    } else {
+      if (backgroundBusy) await backgroundDone?.future;
+      if (!mounted || busy || !connection.isConnected) return;
+      setState(() {
+        busy = true;
+        message = '';
+      });
+    }
+    try {
+      await work();
+      if (mounted && quiet && connectionIssue != null)
+        setState(() => connectionIssue = null);
+    } catch (e) {
+      if (mounted && quiet && connectionIssue != e.toString())
+        setState(() => connectionIssue = e.toString());
+      if (mounted && !quiet) setState(() => message = e.toString());
+    } finally {
+      if (quiet) {
+        backgroundBusy = false;
+        backgroundDone?.complete();
+        backgroundDone = null;
+      }
+      if (mounted) {
+        if (service.host != connection.connectedHost) {
+          service.close();
+          service = BlueBridgeService(connection);
+        }
+        if (!quiet) setState(() => busy = false);
+      }
+    }
+  }
+
+  Future<bool> confirm(String text) async =>
+      await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('MC BlueBridge'),
+          content: Text(text),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Continue'),
+            ),
+          ],
+        ),
+      ) ??
+      false;
+  Future<String?> ask(String title, {String value = '', int limit = 23}) async {
+    final input = TextEditingController(text: value);
+    final result = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(title),
+        content: TextField(
+          controller: input,
+          maxLength: limit,
+          autofocus: true,
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () {
+              final v = input.text.trim();
+              if (RegExp(r'^[A-Za-z0-9 _.-]+$').hasMatch(v))
+                Navigator.pop(ctx, v);
+            },
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+    input.dispose();
+    return result;
+  }
+
+  Future<void> load({bool reset = false}) async {
+    if (service.adapter.isEmpty) return;
+    final selectedAdapter = service.adapter;
+    final s = bbMap((await service.api('status'))['status']);
+    final c = bbMap((await service.api('controllers'))['controllers']);
+    final all = bbList(c['controllers']);
+    if (!all.any((e) => e['index'] == controller))
+      controller =
+          (c['connected_index'] as num?)?.toInt() ??
+          (all.isEmpty ? -1 : all.first['index'] as int);
+    Map<String, dynamic> meta = {}, draft = {};
+    if (controller >= 0) {
+      meta = bbMap((await service.api('profiles'))['profiles']);
+      if (meta['controller_index'] != controller) {
+        await service.api('controllers/select', payload: {'index': controller});
+        meta = bbMap((await service.api('profiles'))['profiles']);
+        reset = true;
+      }
+      final items = bbList(meta['profiles']);
+      if (reset || !items.any((p) => p['index'] == profileIndex))
+        profileIndex = (meta['active'] as num?)?.toInt() ?? 0;
+      if (!dirty || reset)
+        draft = bbMap(
+          (await service.api('profile?index=$profileIndex'))['profile'],
+        );
+    }
+    final b = bbMap((await service.api('blocked-devices'))['blocked_devices']);
+    if (!mounted || service.adapter != selectedAdapter) return;
+    setState(() {
+      status = s;
+      statusView.value = s;
+      controllers = all;
+      profileMeta = meta;
+      profiles = bbList(meta['profiles']);
+      blocked = bbList(b['blocked_devices']);
+      if (draft.isNotEmpty) {
+        profile = Map<String, dynamic>.from(jsonDecode(jsonEncode(draft)));
+        name.text = '${profile['name'] ?? ''}';
+        identityTarget = profile['mapping_mode'] == 'shared'
+            ? (profile['shared_with'] as num?)?.toInt() ?? -1
+            : -1;
+        dirty = false;
+      }
+      if (controller < 0) {
+        profile = {};
+        dirty = false;
+      }
+    });
+  }
+
+  Future<void> refresh() => run(() async {
+    setState(() => daemonChecking = true);
+    final startHost = connection.connectedHost;
+    RemoteDaemonStatus latest;
+    try {
+      latest = await remote.getStatus();
+    } finally {
+      if (mounted) setState(() => daemonChecking = false);
+    }
+    if (!mounted || startHost != connection.connectedHost) return;
+    setState(() => daemonStatus = latest);
+    if (!latest.ready) {
+      stopCapture();
+      setState(() {
+        adapters = [];
+        status = {};
+      });
+      return;
+    }
+
+    final found = bbList((await service.api('adapters'))['adapters']);
+    if (!mounted) return;
+    if (!found.any((a) => a['id'] == service.adapter)) {
+      stopCapture();
+      service.adapter = found.isEmpty ? '' : '${found.first['id']}';
+      controller = -1;
+      dirty = false;
+      profile = {};
+      release = {};
+    }
+    setState(() => adapters = found);
+    if (service.adapter.isEmpty) {
+      setState(() {
+        status = {};
+        profile = {};
+        message =
+            'No BlueBridge adapters found. Connect an adapter to MiSTer and refresh.';
+      });
+      return;
+    }
+    await load();
+  });
+  Future<void> poll() => run(() async {
+    final found = bbList((await service.api('adapters'))['adapters']);
+    if (!mounted) return;
+    if (!found.any((a) => a['id'] == service.adapter)) {
+      stopCapture();
+      service.adapter = found.isEmpty ? '' : '${found.first['id']}';
+      controller = -1;
+      dirty = false;
+      profile = {};
+      release = {};
+      setState(() {
+        adapters = found;
+        status = {};
+      });
+      if (service.adapter.isNotEmpty) await load(reset: true);
+      return;
+    }
+    if (jsonEncode(found) != jsonEncode(adapters))
+      setState(() => adapters = found);
+    if (service.adapter.isEmpty) return;
+    final latest = bbMap((await service.api('status'))['status']);
+    final roster = bbList(
+      bbMap((await service.api('controllers'))['controllers'])['controllers'],
+    );
+    if (!mounted) return;
+    status = latest;
+    statusView.value = latest;
+    if (jsonEncode(roster) != jsonEncode(controllers)) {
+      setState(() => controllers = roster);
+      if (!controllers.any((c) => c['index'] == controller)) {
+        controller = -1;
+        dirty = false;
+        await load(reset: true);
+      }
+    }
+  }, quiet: true);
+  Future<void> command(
+    String route,
+    Map<String, dynamic> data, {
+    bool reset = false,
+  }) => run(() async {
+    await service.api(route, payload: data);
+    await load(reset: reset);
+  });
+  Future<bool> discard() async =>
+      !dirty || await confirm('Discard unsaved profile changes?');
+  Future<void> chooseAdapter(String id) async {
+    if (!await discard() || !mounted) return;
+    stopCapture();
+    await run(() async {
+      service.adapter = id;
+      controller = -1;
+      dirty = false;
+      release = {};
+      await load(reset: true);
+    });
+  }
+
+  Future<void> selectController(int index) async {
+    if (!await discard() || !mounted) return;
+    stopCapture();
+    await run(() async {
+      controller = index;
+      dirty = false;
+      await load(reset: true);
+    });
+  }
+
+  void change(String key, dynamic value) => setState(() {
+    profile[key] = value;
+    dirty = true;
+  });
+  Future<void> save() async {
+    final value = name.text.trim();
+    if (!RegExp(r'^[A-Za-z0-9 _.-]{1,23}$').hasMatch(value)) {
+      setState(
+        () => message =
+            'Use 1–23 letters, numbers, spaces, underscores, dots or hyphens.',
+      );
+      return;
+    }
+    await run(() async {
+      final index = profileIndex;
+      await service.api(
+        'profiles/rename',
+        payload: {'index': index, 'name': value},
+      );
+      final mapping = List<int>.from(profile['map'] as List? ?? []);
+      for (var i = 0; i < mapping.length; i++) {
+        await service.api(
+          'profile/map',
+          payload: {'profile': index, 'input': i, 'output': mapping[i]},
+        );
+      }
+      await service.api(
+        'profile/tuning',
+        payload: {
+          'profile': index,
+          for (final key in ['invert_x', 'invert_y', 'invert_rx', 'invert_ry'])
+            key: profile[key] ?? false,
+          for (final key in [
+            'deadzone_left',
+            'deadzone_right',
+            'trigger_deadzone',
+            'turbo_rate_hz',
+            'turbo_mask',
+            'turbo_modifier',
+            'turbo_enabled',
+            'turbo_control_mode',
+            'turbo_control_button',
+          ])
+            key: profile[key] ?? 0,
+        },
+      );
+      if (!multi) {
+        final macros = bbList(profile['macros']);
+        for (var i = 0; i < macros.length; i++) {
+          await service.api(
+            'profile/macro',
+            payload: {'profile': index, 'macro': i, ...macros[i]},
+          );
+        }
+      }
+      if (!multi && status['output_mode'] == 1)
+        await service.api(
+          'profile/mister-mapping',
+          payload: {
+            'profile': index,
+            'mode': identityTarget < 0 ? 'separate' : 'share',
+            'target': identityTarget,
+          },
+        );
+      dirty = false;
+      await load(reset: true);
+      if (mounted) setState(() => message = 'Profile saved.');
+    });
+  }
+
+  Future<void> profileAction(String action) async {
+    if (!await discard() || !mounted) return;
+    final data = <String, dynamic>{'index': profileIndex};
+    if (action == 'delete' && !await confirm('Delete this profile?')) return;
+    if (action == 'create' || action == 'duplicate') {
+      final v = await ask(
+        '${action == 'create' ? 'Create' : 'Duplicate'} profile',
+        value: action == 'duplicate' ? '${name.text} Copy' : '',
+      );
+      if (v == null) return;
+      data['name'] = v;
+    }
+    await command('profiles/$action', data, reset: true);
+  }
+
+  Future<void> captureButton(
+    void Function(int) assign, {
+    bool edit = true,
+  }) async {
+    if (!live || busy) return;
+    await run(() async {
+      await service.api('capture/start', payload: {'mode': 'ONCE'});
+      if (!mounted) return;
+      setState(() => message = 'Press a controller button within 8 seconds.');
+      try {
+        final deadline = DateTime.now().add(const Duration(seconds: 8));
+        while (active && DateTime.now().isBefore(deadline)) {
+          await Future<void>.delayed(const Duration(milliseconds: 120));
+          final data = bbMap((await service.api('capture/status'))['capture']);
+          final input = data['button'] ?? data['input'];
+          if (data['ready'] == true &&
+              input is num &&
+              input >= 0 &&
+              input < labels.length) {
+            if (mounted)
+              setState(() {
+                assign(input.toInt());
+                dirty = dirty || edit;
+                if (edit) message = 'Button captured.';
+              });
+            return;
+          }
+        }
+      } finally {
+        await service.api('capture/stop', payload: {});
+      }
+    });
+  }
+
+  Future<void> startTester() async {
+    await run(() async {
+      await service.api('capture/start', payload: {'mode': 'TESTER'});
+      if (mounted)
+        setState(() {
+          testing = true;
+          section = 'Tester';
+        });
+    });
+  }
+
+  Future<void> pollTester() => run(() async {
+    final data = bbMap((await service.api('capture/status'))['capture']);
+    if (mounted) {
+      capture = data;
+      captureView.value = data;
+    }
+  }, quiet: true);
+  Future<void> pollDiagnostics() => run(() async {
+    final data = bbMap((await service.api('diagnostics'))['diagnostics']);
+    if (mounted) {
+      diagnostics = data;
+      diagnosticsView.value = data;
+    }
+  }, quiet: true);
+  Future<void> export(String route, String filename, String key) async {
+    await run(() async {
+      final result = await service.api(route);
+      final bytes = Uint8List.fromList(
+        utf8.encode(
+          const JsonEncoder.withIndent(
+            '  ',
+          ).convert(key.isEmpty ? result : result[key]),
+        ),
+      );
+      await FilePicker.platform.saveFile(
+        dialogTitle: 'Save $filename',
+        fileName: filename,
+        bytes: bytes,
+      );
+    });
+  }
+
+  Future<void> importConfig() async {
+    final result = await FilePicker.platform.pickFiles(
+      type: FileType.custom,
+      allowedExtensions: ['bbconfig', 'json'],
+      withData: true,
+    );
+    if (result == null || !mounted) return;
+    final bytes =
+        result.files.single.bytes ??
+        await File(result.files.single.path!).readAsBytes();
+    final data = bbMap(jsonDecode(utf8.decode(bytes)));
+    if (!mounted ||
+        !await confirm('Replace the adapter configuration with this backup?'))
+      return;
+    await command('config/import', data, reset: true);
+  }
+
+  Future<void> firmware(bool online) async {
+    Uint8List? data;
+    if (online) {
+      if (release['available'] != true) return;
+    } else {
+      final result = await FilePicker.platform.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: ['uf2'],
+        withData: true,
+      );
+      if (result == null) return;
+      data =
+          result.files.single.bytes ??
+          await File(result.files.single.path!).readAsBytes();
+      if (data.length > 8 * 1024 * 1024) {
+        if (mounted) setState(() => message = 'Firmware file is too large.');
+        return;
+      }
+    }
+    await run(() async {
+      final info = bbMap(
+        (await service.api(
+          online ? 'firmware/download' : 'firmware/inspect',
+          payload: online ? {} : null,
+          bytes: data,
+        ))['firmware'],
+      );
+      if (!mounted) return;
+      final ok = await confirm(
+        'Install firmware v${info['version']} over v${info['current_version']}?\n${info['relation'] == 'same'
+            ? 'This is the same version.\n'
+            : info['relation'] == 'older'
+            ? 'This is older firmware; newer settings may be incompatible.\n'
+            : ''}${configuration == 'preserve' ? 'Preserve' : 'Reset'} configuration. Keep the adapter connected while it restarts.',
+      );
+      if (!ok) {
+        await service.api('firmware/cancel', payload: {});
+        return;
+      }
+      if (mounted)
+        setState(
+          () => message = 'Installing firmware. Keep the adapter connected…',
+        );
+      final result = await service.api(
+        'firmware/install',
+        payload: {'configuration': configuration},
+      );
+      release = {};
+      await load(reset: true);
+      if (mounted)
+        setState(
+          () => message =
+              '${bbMap(result['firmware'])['message'] ?? 'Firmware installed.'}',
+        );
+    });
+  }
+
+  Widget action(String label, VoidCallback callback, {bool enabled = true}) =>
+      OutlinedButton(
+        onPressed: busy || !enabled ? null : callback,
+        child: Text(label),
+      );
+  Widget card(String title, List<Widget> children) => Card(
+    child: Padding(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(title, style: Theme.of(context).textTheme.titleMedium),
+          const SizedBox(height: 12),
+          ...children,
+        ],
+      ),
+    ),
+  );
+  Widget pick(
+    String title,
+    int value,
+    Map<int, String> items,
+    void Function(int) changed,
+  ) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 6),
+    child: DropdownButtonFormField<int>(
+      initialValue: items.containsKey(value) ? value : items.keys.first,
+      key: ValueKey('$title:$value:${items.keys.join(',')}'),
+      isExpanded: true,
+      decoration: InputDecoration(labelText: title),
+      items: items.entries
+          .map(
+            (e) => DropdownMenuItem(
+              value: e.key,
+              child: Text(e.value, overflow: TextOverflow.ellipsis),
+            ),
+          )
+          .toList(),
+      onChanged: busy
+          ? null
+          : (v) {
+              if (v != null) changed(v);
+            },
+    ),
+  );
+  Widget toggle(String title, String key) => SwitchListTile(
+    contentPadding: EdgeInsets.zero,
+    title: Text(title),
+    value: profile[key] == true || profile[key] == 1,
+    onChanged: busy ? null : (v) => change(key, v),
+  );
+  Widget slider(String title, String key, int low, int high) {
+    final value = (profile[key] as num?)?.toInt() ?? low;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text('$title: $value'),
+        Slider(
+          value: value.clamp(low, high).toDouble(),
+          min: low.toDouble(),
+          max: high.toDouble(),
+          divisions: high - low,
+          onChanged: busy ? null : (v) => change(key, v.round()),
+        ),
+      ],
+    );
+  }
+
+  Map<int, String> get physicalChoices => {
+    255: 'Unassigned',
+    for (final i in physical) i: labels[i],
+  };
+  Widget mask(String title, int value, void Function(int) changed) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Text(title),
+      Wrap(
+        spacing: 6,
+        children: [
+          for (var i = 0; i < 16 && i < labels.length; i++)
+            FilterChip(
+              label: Text(labels[i]),
+              selected: value & (1 << i) != 0,
+              onSelected: busy
+                  ? null
+                  : (v) => changed(v ? value | (1 << i) : value & ~(1 << i)),
+            ),
+        ],
+      ),
+    ],
+  );
+  Widget menuEntry(
+    String title,
+    String subtitle,
+    IconData icon,
+    String target,
+  ) => Card(
+    child: ListTile(
+      leading: Icon(icon),
+      title: Text(title),
+      subtitle: Text(subtitle),
+      trailing: const Icon(Icons.chevron_right),
+      onTap: busy ? null : () => navigate(target),
+    ),
+  );
+  void navigate(String target) {
+    if (target.startsWith('Controller:')) {
+      final index = int.parse(target.split(':').last);
+      unawaited(
+        selectController(index).then((_) {
+          if (mounted) navigate('Controller');
+        }),
+      );
+      return;
+    }
+    if (target != 'Tester') stopCapture();
+    setState(() {
+      section = target;
+      diagnosticsVisible = target == 'Diagnostics';
+    });
+    if (scroll.hasClients) scroll.jumpTo(0);
+    if (target == 'Diagnostics') pollDiagnostics();
+  }
+
+  Widget adapterSettings() => card('Adapter Settings', [
+    if (status['multi_controller'] is bool)
+      SwitchListTile(
+        contentPadding: EdgeInsets.zero,
+        title: const Text('Two-controller mode'),
+        subtitle: const Text(
+          'MiSTer only. Turbo and macros are disabled. Changing mode restarts the adapter.',
+        ),
+        value: multi,
+        onChanged: busy
+            ? null
+            : (v) async {
+                if (!await discard() ||
+                    !mounted ||
+                    !await confirm(
+                      'Switch controller mode and restart the adapter?',
+                    ))
+                  return;
+                await command('mode', {'multi_controller': v}, reset: true);
+              },
+      ),
+    if (!multi)
+      pick(
+        'USB output',
+        (status['output_mode'] as num?)?.toInt() ?? 1,
+        {for (var i = 0; i < outputs.length; i++) i + 1: outputs[i]},
+        (v) async {
+          if (multi) return;
+          if (!await confirm(
+            'Switch output to ${outputs[v - 1]}?${v == 5 ? ' Management will disconnect in Xbox 360 console mode. Hold BOOTSEL for 5 seconds on the adapter to return to MiSTer mode.' : ''}',
+          ))
+            return;
+          await command('output', {'mode': v});
+        },
+      ),
+  ]);
+  Widget overview() => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      ValueListenableBuilder<Map<String, dynamic>>(
+        valueListenable: statusView,
+        builder: (context, value, child) => card('Adapter status', [
+          Text(
+            '${status['adapter_name'] ?? 'MC BlueBridge adapter'} · Firmware v${status['firmware'] ?? '?'}',
+          ),
+          Text(
+            'Controller: ${status['controller'] ?? 'None'}\nProfile: ${status['profile'] ?? '-'}\nBattery: ${status['battery_supported'] == true ? '${status['battery_percent']}%' : 'Unavailable'}\nBluetooth: ${status['bt_ready'] == true ? 'Ready' : 'Not ready'} · USB: ${status['usb_ready'] == true ? 'Ready' : 'Not ready'}',
+          ),
+          Wrap(
+            spacing: 8,
+            runSpacing: 4,
+            children: [
+              action(
+                status['pairing'] == true ? 'Stop Pairing' : 'Start Pairing',
+                () => command('pair', {'start': status['pairing'] != true}),
+                enabled:
+                    status['pairing'] == true ||
+                    controllers.where((c) => c['connected'] == true).length <
+                        ((status['max_connected'] as num?)?.toInt() ?? 1),
+              ),
+            ],
+          ),
+        ]),
+      ),
+      const SizedBox(height: 12),
+      for (final c in controllers.where((c) => c['connected'] == true))
+        menuEntry(
+          '${c['name']}',
+          'Connected · Profiles and settings',
+          Icons.sports_esports,
+          'Controller:${c['index']}',
+        ),
+      menuEntry(
+        'Paired Controllers',
+        'Manage connected and remembered controllers',
+        Icons.gamepad,
+        'Paired Controllers',
+      ),
+      menuEntry(
+        'Blocked Devices',
+        'Manage the pairing blocklist',
+        Icons.block,
+        'Blocked Devices',
+      ),
+      menuEntry(
+        'Adapter Settings',
+        'USB output and controller mode',
+        Icons.tune,
+        'Adapter Settings',
+      ),
+      menuEntry(
+        'Firmware & Backup',
+        'Firmware updates, adapter name and configuration',
+        Icons.system_update,
+        'Firmware & Configuration',
+      ),
+      menuEntry(
+        'Diagnostics',
+        'Capture and export connection diagnostics',
+        Icons.monitor_heart,
+        'Diagnostics',
+      ),
+    ],
+  );
+  Widget controllerDetails() => card('Controllers and profiles', [
+    pick('Controller', controller, {
+      for (final c in controllers)
+        c['index'] as int:
+            '${c['name']} · ${c['connected'] == true ? 'Connected' : 'Offline'}',
+    }, selectController),
+    if (profiles.isNotEmpty)
+      pick(
+        'Profile',
+        profileIndex,
+        {for (final p in profiles) p['index'] as int: '${p['name']}'},
+        (i) async {
+          if (!await discard() || !mounted) return;
+          await run(() async {
+            profileIndex = i;
+            dirty = false;
+            await load();
+          });
+        },
+      ),
+    Wrap(
+      spacing: 8,
+      runSpacing: 4,
+      children: [
+        action('Create', () => profileAction('create')),
+        action(
+          'Duplicate',
+          () => profileAction('duplicate'),
+          enabled: profile.isNotEmpty,
+        ),
+        action(
+          'Activate',
+          () => profileAction('select'),
+          enabled: live && profile.isNotEmpty,
+        ),
+        action(
+          'Delete',
+          () => profileAction('delete'),
+          enabled: profileIndex != 0 && profile.isNotEmpty,
+        ),
+      ],
+    ),
+
+    if (profile.isNotEmpty) ...[
+      Text(live ? 'Connected controller' : 'Stored controller · Offline'),
+      for (final edit in [
+        'Mapping',
+        'Analog',
+        if (!multi) 'Turbo',
+        if (!multi) 'Macros',
+        'Advanced',
+      ])
+        ListTile(
+          title: Text(edit),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: busy
+              ? null
+              : () {
+                  editorSection = edit;
+                  navigate('Profile Editor');
+                },
+        ),
+      action('Controller Tester', startTester, enabled: live),
+      action('Disconnect Controller', () async {
+        if (await confirm('Disconnect this controller?'))
+          await command('controllers/disconnect', {});
+      }, enabled: live),
+    ],
+  ]);
+  String macroLabel(int slot) {
+    final macro = bbList(profile['macros']).elementAtOrNull(slot) ?? {};
+    final title = '${macro['name'] ?? ''}'.isEmpty
+        ? 'Macro ${slot + 1}'
+        : '${macro['name']}';
+    return '$title${macro['enabled'] == true || macro['enabled'] == 1 ? '' : ' (disabled)'}';
+  }
+
+  void setTurboMode(int mode) {
+    final mapping = List<int>.from(profile['map'] as List? ?? []);
+    for (var i = 0; i < mapping.length; i++) {
+      if (mapping[i] == 20 || mapping[i] == 21)
+        mapping[i] = mode == 2 ? 21 : 20;
+    }
+    setState(() {
+      profile['map'] = mapping;
+      profile['turbo_control_mode'] = mode;
+      dirty = true;
+    });
+  }
+
+  Widget profileEditor() => card('${name.text} · $editorSection', [
+    Text(
+      live
+          ? 'Editing connected controller'
+          : 'Editing stored settings for an offline controller',
+    ),
+    if (editorSection == 'Advanced') ...[
+      TextField(
+        controller: name,
+        maxLength: 23,
+        enabled: !busy,
+        decoration: const InputDecoration(labelText: 'Profile name'),
+        onChanged: (_) => setState(() => dirty = true),
+      ),
+    ],
+    if (editorSection == 'Mapping') ...[
+      Wrap(
+        spacing: 8,
+        children: [
+          action(
+            'Reset Mapping',
+            () => change(
+              'map',
+              List.generate(
+                (profile['map'] as List?)?.length ?? 26,
+                (i) => i < 16 ? i : 22,
+              ),
+            ),
+          ),
+          action(
+            'Identify Button',
+            () => captureButton((i) {
+              message = 'Pressed: ${labels[i]}';
+              mappingFocus = i;
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                final ctx = mappingKeys[i]?.currentContext;
+                if (ctx != null)
+                  Scrollable.ensureVisible(
+                    ctx,
+                    duration: const Duration(milliseconds: 250),
+                    alignment: 0.2,
+                  );
+              });
+            }, edit: false),
+            enabled: live,
+          ),
+        ],
+      ),
+      for (final input in physical)
+        KeyedSubtree(
+          key: mappingKeys.putIfAbsent(input, () => GlobalKey()),
+          child: Row(
+            children: [
+              Expanded(
+                child: pick(
+                  labels[input],
+                  ((profile['map'] as List?)?.elementAtOrNull(input) as num?)
+                          ?.toInt() ??
+                      input,
+                  {
+                    for (var i = 0; i < 16 && i < labels.length; i++)
+                      i: labels[i],
+                    if (!multi) ...{
+                      for (var i = 0; i < 4; i++) 16 + i: macroLabel(i),
+                      (profile['turbo_control_mode'] == 2 ? 21 : 20):
+                          'Turbo control',
+                    },
+                    if (multi &&
+                        ((profile['map'] as List?)?.elementAtOrNull(input)
+                                    as num? ??
+                                0) >=
+                            16 &&
+                        ((profile['map'] as List?)?.elementAtOrNull(input)
+                                    as num? ??
+                                0) <=
+                            21)
+                      ((profile['map'] as List)[input] as num).toInt():
+                          'Saved special mapping (inactive)',
+                    22: 'Disabled',
+                  },
+                  (v) {
+                    final mapping = List<int>.from(
+                      profile['map'] as List? ?? List.generate(26, (i) => i),
+                    );
+                    mapping[input] = v;
+                    change('map', mapping);
+                  },
+                ),
+              ),
+              IconButton(
+                tooltip: 'Capture destination for ${labels[input]}',
+                onPressed: busy || !live
+                    ? null
+                    : () => captureButton((button) {
+                        if (button >= 16) {
+                          message =
+                              'This extended input cannot be a direct output.';
+                          return;
+                        }
+                        final mapping = List<int>.from(profile['map'] as List);
+                        mapping[input] = button;
+                        profile['map'] = mapping;
+                      }),
+                icon: Icon(
+                  mappingFocus == input
+                      ? Icons.touch_app
+                      : Icons.gamepad_outlined,
+                ),
+              ),
+            ],
+          ),
+        ),
+    ],
+    if (editorSection == 'Analog') ...[
+      for (final item in [
+        ('Invert Left X', 'invert_x'),
+        ('Invert Left Y', 'invert_y'),
+        ('Invert Right X', 'invert_rx'),
+        ('Invert Right Y', 'invert_ry'),
+      ])
+        if (bbMap(profileMeta['capabilities'])[item.$2.contains('rx') ||
+                    item.$2.contains('ry')
+                ? 'right_stick'
+                : 'left_stick'] !=
+            false)
+          toggle(item.$1, item.$2),
+      if (bbMap(profileMeta['capabilities'])['left_stick'] != false)
+        slider('Left stick deadzone (%)', 'deadzone_left', 0, 50),
+      if (bbMap(profileMeta['capabilities'])['right_stick'] != false)
+        slider('Right stick deadzone (%)', 'deadzone_right', 0, 50),
+      if (bbMap(profileMeta['capabilities'])['left_trigger'] != false ||
+          bbMap(profileMeta['capabilities'])['right_trigger'] != false)
+        slider('Trigger deadzone (%)', 'trigger_deadzone', 0, 50),
+    ],
+    if (!multi && editorSection == 'Turbo') ...[
+      toggle('Enable Turbo', 'turbo_enabled'),
+      pick(
+        'Control mode',
+        (profile['turbo_control_mode'] as num?)?.toInt() ?? 0,
+        {
+          0: 'Modifier + target button',
+          1: 'Dedicated button: toggle',
+          2: 'Dedicated button: hold',
+        },
+        setTurboMode,
+      ),
+      pick(
+        'Shortcut modifier',
+        (profile['turbo_modifier'] as num?)?.toInt() ?? 255,
+        physicalChoices,
+        (v) => change('turbo_modifier', v),
+      ),
+      action(
+        'Capture Modifier',
+        () => captureButton((i) {
+          profile['turbo_modifier'] = i;
+        }),
+        enabled: live,
+      ),
+      pick(
+        'Dedicated control button',
+        (profile['turbo_control_button'] as num?)?.toInt() ?? 255,
+        physicalChoices,
+        (v) => change('turbo_control_button', v),
+      ),
+      action(
+        'Capture Control Button',
+        () => captureButton((i) {
+          profile['turbo_control_button'] = i;
+        }),
+        enabled: live,
+      ),
+      slider('Turbo rate (Hz)', 'turbo_rate_hz', 1, 30),
+      mask(
+        'Turbo outputs',
+        (profile['turbo_mask'] as num?)?.toInt() ?? 0,
+        (v) => change('turbo_mask', v),
+      ),
+    ],
+    if (!multi && editorSection == 'Macros') ...[
+      for (var i = 0; i < 4; i++) macroEditor(i),
+    ],
+    if (editorSection == 'Advanced' && !multi && status['output_mode'] == 1)
+      pick(
+        'MiSTer mapping identity',
+        identityTarget,
+        {
+          -1: 'Separate mapping',
+          for (final p in profiles)
+            if (p['index'] != profileIndex)
+              p['index'] as int: 'Share with ${p['name']}',
+        },
+        (v) => setState(() {
+          identityTarget = v;
+          dirty = true;
+        }),
+      ),
+    if (editorSection == 'Advanced')
+      SelectableText(
+        'Bluetooth ID: ${controllers.firstWhere((c) => c['index'] == controller, orElse: () => {})['bluetooth_id'] ?? '-'}\nMiSTer virtual PID: ${profile['mister_identity'] ?? '-'}',
+      ),
+  ]);
+  Widget macroEditor(int slot) {
+    final macros = bbList(profile['macros']);
+    while (macros.length < 4) {
+      macros.add({'enabled': false, 'name': '', 'output_mask': 0});
+    }
+    final macro = macros[slot];
+    void changed(String key, dynamic value) {
+      macro[key] = value;
+      change('macros', macros);
+    }
+
+    final mapping = List<int>.from(profile['map'] as List? ?? []);
+    final assigned = mapping.indexOf(16 + slot);
+    void assign(int input) {
+      for (var i = 0; i < mapping.length; i++) {
+        if (mapping[i] == 16 + slot) mapping[i] = i < 16 ? i : 22;
+      }
+      if (input != 255 && input < mapping.length) mapping[input] = 16 + slot;
+      change('map', mapping);
+    }
+
+    return Padding(
+      padding: const EdgeInsets.all(8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            'Macro ${slot + 1}',
+            style: Theme.of(context).textTheme.titleSmall,
+          ),
+          TextFormField(
+            key: ValueKey('macro:$controller:$profileIndex:$slot'),
+            initialValue: '${macro['name'] ?? ''}',
+            maxLength: 15,
+            enabled: !busy,
+            decoration: const InputDecoration(labelText: 'Macro name'),
+            onChanged: (v) => changed('name', v),
+          ),
+          SwitchListTile(
+            title: const Text('Enabled'),
+            value: macro['enabled'] == true || macro['enabled'] == 1,
+            onChanged: busy ? null : (v) => changed('enabled', v),
+          ),
+          pick(
+            'Activation button',
+            assigned < 0 ? 255 : assigned,
+            physicalChoices,
+            assign,
+          ),
+          action(
+            'Capture Activation',
+            () => captureButton(assign),
+            enabled: live,
+          ),
+          mask(
+            'Output buttons',
+            (macro['output_mask'] as num?)?.toInt() ?? 0,
+            (v) => changed('output_mask', v),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> controllerMenu(Map<String, dynamic> c) async {
+    final choice = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              title: Text('${c['name']}'),
+              subtitle: Text('${c['bluetooth_id'] ?? '-'}'),
+            ),
+            for (final action in [
+              'Manage Profiles',
+              'Rename',
+              'Forget',
+              if ('${c['bluetooth_id'] ?? ''}'.isNotEmpty) 'Block Device',
+            ])
+              ListTile(
+                title: Text(action),
+                onTap: () => Navigator.pop(ctx, action),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (!mounted) return;
+    if (choice == 'Manage Profiles') navigate('Controller:${c['index']}');
+    if (choice == 'Rename') {
+      final value = await ask('Rename controller', value: '${c['name']}');
+      if (value != null)
+        await command('controllers/rename', {
+          'index': c['index'],
+          'name': value,
+        });
+    }
+    if (choice == 'Forget' &&
+        await confirm('Forget ${c['name']} and its profiles?'))
+      await command('controllers/forget', {'index': c['index']}, reset: true);
+    if (choice == 'Block Device' &&
+        await confirm('Forget and block ${c['name']} until it is unblocked?'))
+      await command('blocked-devices/block', {
+        'id': c['bluetooth_id'],
+        'name': c['name'],
+      }, reset: true);
+  }
+
+  Widget controllerPage() => Column(
+    children: [
+      TextField(
+        decoration: const InputDecoration(
+          labelText: 'Search paired controllers',
+          prefixIcon: Icon(Icons.search),
+        ),
+        onChanged: (v) => setState(() => controllerSearch = v),
+      ),
+      const SizedBox(height: 12),
+      for (final c in controllers.where(
+        (c) => '${c['name']} ${c['bluetooth_id'] ?? ''}'.toLowerCase().contains(
+          controllerSearch.toLowerCase(),
+        ),
+      ))
+        Card(
+          child: ListTile(
+            leading: Icon(
+              c['connected'] == true
+                  ? Icons.sports_esports
+                  : Icons.gamepad_outlined,
+            ),
+            title: Text('${c['name']}'),
+            subtitle: Text(
+              '${c['connected'] == true ? 'Connected' : 'Offline'} · ${c['bluetooth_id'] ?? ''}',
+            ),
+            onTap: busy ? null : () => navigate('Controller:${c['index']}'),
+            trailing: IconButton(
+              tooltip: 'Controller actions',
+              onPressed: busy ? null : () => controllerMenu(c),
+              icon: const Icon(Icons.more_vert),
+            ),
+          ),
+        ),
+    ],
+  );
+  Widget blockedPage() => card('Blocked Devices', [
+    const Text('Blocked devices cannot pair or occupy a controller slot.'),
+    for (final b in blocked)
+      ListTile(
+        title: Text('${b['name'] ?? 'Bluetooth Device'}'),
+        subtitle: Text('${b['id'] ?? ''}'),
+        trailing: action('Unblock', () async {
+          if (await confirm('Allow this device to pair again?'))
+            await command('blocked-devices/unblock', {'id': b['id']});
+        }),
+      ),
+    if (blocked.isEmpty) const Text('No blocked devices.'),
+  ]);
+  Widget tester() => card('Controller Tester', [
+    Text('Rumble strength: $rumbleStrength'),
+    Slider(
+      value: rumbleStrength.toDouble(),
+      min: 0,
+      max: 255,
+      divisions: 255,
+      onChanged: busy
+          ? null
+          : (v) => setState(() => rumbleStrength = v.round()),
+    ),
+    const Text(
+      'Physical inputs and remapped output are shown below. Testing stops when you leave this tab.',
+    ),
+    Wrap(
+      spacing: 8,
+      children: [
+        action(testing ? 'Stop Tester' : 'Start Tester', () {
+          if (testing) {
+            setState(stopCapture);
+          } else {
+            startTester();
+          }
+        }, enabled: live),
+        action(
+          'Test Rumble',
+          () =>
+              command('rumble', {'strength': rumbleStrength, 'duration': 500}),
+          enabled: capture['rumble_supported'] == true,
+        ),
+      ],
+    ),
+    Text(
+      'Battery: ${capture['battery_supported'] == true ? '${capture['battery_percent']}%' : 'Unavailable'}',
+    ),
+    for (final view in ['Physical', 'Remapped']) ...[
+      const Divider(),
+      Text(view, style: Theme.of(context).textTheme.titleSmall),
+      Builder(
+        builder: (ctx) {
+          final data = view == 'Physical' ? capture : bbMap(capture['output']);
+          final buttons = (data['buttons'] as num?)?.toInt() ?? 0;
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Wrap(
+                spacing: 6,
+                children: [
+                  for (final i
+                      in view == 'Physical'
+                          ? physical
+                          : List.generate(16, (i) => i))
+                    Chip(
+                      label: Text(
+                        i < labels.length ? labels[i] : 'Button ${i + 1}',
+                      ),
+                      backgroundColor: buttons & (1 << i) != 0
+                          ? Theme.of(context).colorScheme.primaryContainer
+                          : null,
+                    ),
+                ],
+              ),
+              Text(
+                'D-pad: ${data['dpad'] ?? data['hat'] ?? 0}\nLeft: ${data['x'] ?? 0}, ${data['y'] ?? 0} · Right: ${data['rx'] ?? 0}, ${data['ry'] ?? 0}\nTriggers: ${data['lt'] ?? 0} / ${data['rt'] ?? 0}',
+              ),
+            ],
+          );
+        },
+      ),
+    ],
+  ]);
+  Widget firmwarePage() => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      card('Adapter and Firmware', [
+        Text(
+          '${status['adapter_name'] ?? 'MC BlueBridge adapter'}\nFirmware v${status['firmware'] ?? '?'} · Schema ${status['config_schema'] ?? '?'}',
+        ),
+        Wrap(
+          spacing: 8,
+          children: [
+            action('Rename Adapter', () async {
+              final v = await ask(
+                'Rename adapter',
+                value: '${status['adapter_name'] ?? ''}',
+                limit: 31,
+              );
+              if (v != null) await command('adapter/rename', {'name': v});
+            }),
+            action(
+              'Reset Adapter Name',
+              () => command('adapter/rename', {'name': ''}),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        DropdownButtonFormField<String>(
+          initialValue: configuration,
+          isExpanded: true,
+          decoration: const InputDecoration(
+            labelText: 'Configuration after update',
+          ),
+          items: const [
+            DropdownMenuItem(
+              value: 'preserve',
+              child: Text('Preserve Configuration'),
+            ),
+            DropdownMenuItem(
+              value: 'reset',
+              child: Text('Reset Configuration'),
+            ),
+          ],
+          onChanged: busy ? null : (v) => setState(() => configuration = v!),
+        ),
+        const SizedBox(height: 12),
+        Text(
+          release['available'] == true
+              ? 'Available firmware: v${release['version']}'
+              : '${release['message'] ?? 'Check for an online firmware update.'}',
+        ),
+        Wrap(
+          spacing: 8,
+          runSpacing: 4,
+          children: [
+            action(
+              'Check for Updates',
+              () => run(() async {
+                final result = bbMap(
+                  (await service.api('firmware/releases?force=1'))['release'],
+                );
+                if (mounted) setState(() => release = result);
+              }),
+            ),
+            action(
+              'Download & Update',
+              () => firmware(true),
+              enabled:
+                  release['available'] == true &&
+                  release['update_available'] == true,
+            ),
+            action('Choose UF2 & Update', () => firmware(false)),
+          ],
+        ),
+      ]),
+      const SizedBox(height: 12),
+      card('Configuration Backup', [
+        Wrap(
+          spacing: 8,
+          runSpacing: 4,
+          children: [
+            action(
+              'Export Configuration',
+              () =>
+                  export('config/export', 'MC-BlueBridge-Backup.bbconfig', ''),
+            ),
+            action('Import Configuration', importConfig),
+            action('Reset Configuration', () async {
+              if (await confirm(
+                'Reset settings and forget all controllers? Export a backup first.',
+              ))
+                await command('config/reset', {}, reset: true);
+            }),
+          ],
+        ),
+      ]),
+    ],
+  );
+  Widget diagnosticsPage() => card('Diagnostics', [
+    Text(
+      '${diagnostics['capturing'] == true ? 'Capturing' : 'Capture stopped'} · ${diagnostics['event_count'] ?? 0} events',
+    ),
+    Wrap(
+      spacing: 8,
+      runSpacing: 4,
+      children: [
+        action(
+          'Start Capture',
+          () => run(() async {
+            final d = bbMap(
+              (await service.api(
+                'diagnostics/start',
+                payload: {},
+              ))['diagnostics'],
+            );
+            if (mounted) setState(() => diagnostics = d);
+          }),
+          enabled: diagnostics['capturing'] != true,
+        ),
+        action(
+          'Stop Capture',
+          () => run(() async {
+            final d = bbMap(
+              (await service.api(
+                'diagnostics/stop',
+                payload: {},
+              ))['diagnostics'],
+            );
+            if (mounted) setState(() => diagnostics = d);
+          }),
+          enabled: diagnostics['capturing'] == true,
+        ),
+        action(
+          'Export Report',
+          () => export(
+            'diagnostics/report',
+            'BlueBridge-Diagnostics.json',
+            'report',
+          ),
+        ),
+      ],
+    ),
+    SelectableText(const JsonEncoder.withIndent('  ').convert(diagnostics)),
+  ]);
+  Future<void> runDaemon(String command) async {
+    if (busy || daemonCommand || !connection.isConnected) return;
+    if (backgroundBusy) await backgroundDone?.future;
+    if (!mounted) return;
+    stopCapture();
+    setState(() => daemonCommand = true);
+    final title = switch (command) {
+      'install' =>
+        daemonStatus?.installed == true
+            ? 'Update Remote Daemon'
+            : 'Install Remote Daemon',
+      'uninstall' => 'Uninstall Remote Daemon',
+      'start-stop' =>
+        daemonStatus?.running == true
+            ? 'Stop Remote Daemon'
+            : 'Start Remote Daemon',
+      'toggle-boot' =>
+        daemonStatus?.startupEnabled == true
+            ? 'Disable Remote Start on Boot'
+            : 'Enable Remote Start on Boot',
+      _ => 'Remote Daemon',
+    };
+    try {
+      final success =
+          await Navigator.of(context).push<bool>(
+            MaterialPageRoute(
+              builder: (_) => ScriptTaskLogScreen(
+                title: title,
+                runningLabel: 'Running $title...',
+                completedLabel: '$title completed.',
+                taskRunner: (onLogLine) => remote.runDaemonCommandStream(
+                  command,
+                  onLogLine: onLogLine,
+                ),
+              ),
+            ),
+          ) ??
+          false;
+      if (!mounted) return;
+      await refresh();
+      if (!success && mounted)
+        setState(() => message = '$title finished with errors.');
+    } finally {
+      if (mounted) setState(() => daemonCommand = false);
+    }
+  }
+
+  Future<void> uninstallDaemon() async {
+    final approved = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Uninstall Remote Daemon'),
+        content: const Text(
+          'This will stop Companion Remote, disable start on boot, remove the daemon files, and remove the script from the MiSTer.\n\nContinue?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Uninstall'),
+          ),
+        ],
+      ),
+    );
+    if (approved == true) await runDaemon('uninstall');
+  }
+
+  List<Widget> daemonPanels() {
+    final d = daemonStatus;
+    final checking = daemonChecking;
+    return [
+      RemoteDaemonStatusPanel(
+        installed: checking
+            ? 'Checking...'
+            : d?.installed == true
+            ? 'Installed'
+            : 'Not Installed',
+        running: checking
+            ? 'Checking...'
+            : d?.running == true
+            ? 'Running'
+            : 'Not Running',
+        startup: checking
+            ? 'Checking...'
+            : d?.startupEnabled == true
+            ? 'Enabled'
+            : 'Disabled',
+        version: checking
+            ? 'Checking...'
+            : d == null
+            ? 'Unknown'
+            : formatRemoteDaemonVersion(d),
+      ),
+      const SizedBox(height: 12),
+      RemoteDaemonManagementPanel(
+        status: d,
+        connected: connection.isConnected,
+        busy: busy || daemonCommand || checking,
+        onRefresh: refresh,
+        onCommand: runDaemon,
+        onUninstall: uninstallDaemon,
+      ),
+      if (d?.error.isNotEmpty == true)
+        Padding(padding: const EdgeInsets.only(top: 8), child: Text(d!.error)),
+      const SizedBox(height: 16),
+    ];
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return PopScope(
+      canPop: section == 'Overview',
+      onPopInvokedWithResult: (didPop, result) {
+        if (!didPop) back();
+      },
+      child: SafeArea(
+        top: false,
+        child: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+              child: Row(
+                children: [
+                  if (section != 'Overview')
+                    IconButton(
+                      tooltip: 'Back',
+                      onPressed: busy ? null : back,
+                      icon: const Icon(Icons.arrow_back),
+                    ),
+                  Expanded(
+                    child: Text(
+                      section == 'Overview'
+                          ? 'MC BlueBridge'
+                          : section == 'Profile Editor'
+                          ? editorSection
+                          : section,
+                      style: Theme.of(context).textTheme.titleLarge,
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Refresh',
+                    onPressed: busy || daemonCommand || !connection.isConnected
+                        ? null
+                        : refresh,
+                    icon: const Icon(Icons.refresh),
+                  ),
+                ],
+              ),
+            ),
+            if (busy) const LinearProgressIndicator(),
+            if (connectionIssue != null)
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 6,
+                ),
+                child: Text(
+                  'Connection interrupted. Refresh to reconnect. $connectionIssue',
+                ),
+              ),
+            if (message.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 6,
+                ),
+                child: Text(message),
+              ),
+            Expanded(
+              child: RefreshIndicator(
+                onRefresh: refresh,
+                child: ListView(
+                  controller: scroll,
+                  key: PageStorageKey('bluebridge:$section:$editorSection'),
+                  padding: const EdgeInsets.all(12),
+                  children: [
+                    if (section == 'Overview') ...[
+                      ...daemonPanels(),
+                      if (adapters.isNotEmpty)
+                        DropdownButtonFormField<String>(
+                          initialValue: service.adapter,
+                          key: ValueKey(service.adapter),
+                          isExpanded: true,
+                          decoration: const InputDecoration(
+                            labelText: 'Adapter',
+                          ),
+                          items: adapters
+                              .map(
+                                (a) => DropdownMenuItem(
+                                  value: '${a['id']}',
+                                  child: Text(
+                                    '${a['name'] ?? 'MC BlueBridge adapter'}',
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                              )
+                              .toList(),
+                          onChanged: busy
+                              ? null
+                              : (id) {
+                                  if (id != null) chooseAdapter(id);
+                                },
+                        ),
+                      const SizedBox(height: 12),
+                      if (adapters.isEmpty) ...[
+                        Text(
+                          connection.isConnected
+                              ? 'No adapters detected. Connect BlueBridge to your MiSTer, then refresh.'
+                              : 'Connect to MiSTer to manage MC BlueBridge.',
+                        ),
+                      ] else
+                        overview(),
+                    ],
+                    if (section == 'Controller') controllerDetails(),
+                    if (section == 'Adapter Settings') adapterSettings(),
+                    if (section == 'Profile Editor' && profile.isNotEmpty)
+                      profileEditor(),
+                    if (section == 'Paired Controllers') controllerPage(),
+                    if (section == 'Blocked Devices') blockedPage(),
+                    if (section == 'Firmware & Configuration') firmwarePage(),
+
+                    if (section == 'Tester')
+                      ValueListenableBuilder<Map<String, dynamic>>(
+                        valueListenable: captureView,
+                        builder: (context, value, child) => tester(),
+                      ),
+                    if (section == 'Diagnostics')
+                      ValueListenableBuilder<Map<String, dynamic>>(
+                        valueListenable: diagnosticsView,
+                        builder: (context, value, child) => diagnosticsPage(),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+            if (section == 'Profile Editor')
+              Padding(
+                padding: const EdgeInsets.all(12),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        dirty ? 'Unsaved changes' : 'All changes saved',
+                      ),
+                    ),
+                    FilledButton(
+                      onPressed: busy || !dirty ? null : save,
+                      child: const Text('Save Profile'),
+                    ),
+                  ],
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void back() {
+    navigate(
+      section == 'Profile Editor' || section == 'Tester'
+          ? 'Controller'
+          : 'Overview',
+    );
+  }
+}
