@@ -71,13 +71,39 @@ class _BlueBridgeScreenState extends State<BlueBridgeScreen>
       identityTarget = -1,
       rumbleStrength = 128;
   final name = TextEditingController();
-  final outputs = [
-    'MiSTer',
-    'XInput',
-    'Generic HID',
-    'Nintendo Switch',
-    'Xbox 360 (Console)',
-  ];
+  static const outputGroups = {
+    'MiSTer': {1: 'MiSTer'},
+    'Computer': {2: 'X-Input', 3: 'Generic HID', 6: 'DualSense (PC/Mac)'},
+    'Console': {4: 'Nintendo Switch', 5: 'Xbox 360'},
+  };
+  static final _releaseVersion = RegExp(
+    r'^v?(\d+\.\d+\.\d+)(-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$',
+  );
+
+  bool _meetsVersion(Object? version, String minimum) {
+    final match = _releaseVersion.firstMatch(version?.toString().trim() ?? '');
+    if (match == null) return false;
+    final order = compareVersionStrings(match.group(1)!, minimum);
+    return order > 0 || (order == 0 && match.group(2) == null);
+  }
+
+  String? get dualSenseRequirement {
+    if (!_meetsVersion(status['firmware'], '1.1.0')) {
+      return 'Requires BlueBridge firmware v1.1.0 or later.';
+    }
+    if (!_meetsVersion(daemonStatus?.version, '4.2.0')) {
+      return 'Requires Companion Remote v4.2.0 or later.';
+    }
+    return null;
+  }
+
+  String outputLabel(int mode) {
+    for (final outputs in outputGroups.values) {
+      if (outputs.containsKey(mode)) return outputs[mode]!;
+    }
+    return 'Unknown';
+  }
+
   List<String> get labels =>
       ((profileMeta['labels'] as List?) ??
               List.generate(26, (i) => 'Button ${i + 1}'))
@@ -808,6 +834,75 @@ class _BlueBridgeScreenState extends State<BlueBridgeScreen>
     if (target == 'Diagnostics') pollDiagnostics();
   }
 
+  Future<void> chooseOutput(int current) async {
+    final selectedService = service;
+    final selectedAdapter = service.adapter;
+    final requirement = dualSenseRequirement;
+    final mode = await showDialog<int>(
+      context: context,
+      builder: (ctx) => SimpleDialog(
+        title: const Text('USB output'),
+        children: [
+          for (final group in outputGroups.entries) ...[
+            Padding(
+              padding: const EdgeInsets.fromLTRB(24, 12, 24, 4),
+              child: Text(
+                group.key,
+                style: Theme.of(ctx).textTheme.labelLarge,
+              ),
+            ),
+            for (final output in group.value.entries)
+              ListTile(
+                contentPadding: const EdgeInsets.symmetric(horizontal: 24),
+                title: Text(output.value),
+                subtitle: output.key == 6 && requirement != null
+                    ? Text(requirement)
+                    : null,
+                selected: output.key == current,
+                enabled: output.key != 6 || requirement == null,
+                onTap: output.key == 6 && requirement != null
+                    ? null
+                    : () => Navigator.pop(ctx, output.key),
+              ),
+          ],
+        ],
+      ),
+    );
+    if (!mounted || mode == null || mode == current) return;
+    final note = switch (mode) {
+      5 => ' Management will disconnect. Hold BOOTSEL for 5 seconds on the '
+          'adapter to return to MiSTer mode.',
+      6 => ' BlueBridge presents your paired controller as a wired DualSense '
+          'for compatible computer games and apps. PS5 console support is '
+          'unavailable.',
+      _ => '',
+    };
+    if (!await confirm('Switch output to ${outputLabel(mode)}?$note') ||
+        !mounted ||
+        service != selectedService ||
+        service.adapter != selectedAdapter ||
+        status['detected'] != true ||
+        multi ||
+        (mode == 6 && dualSenseRequirement != null)) {
+      return;
+    }
+    await command('output', {'mode': mode});
+  }
+
+  Widget outputSetting() {
+    final current = (status['output_mode'] as num?)?.toInt() ?? 1;
+    return ListTile(
+      contentPadding: EdgeInsets.zero,
+      title: const Text('USB output'),
+      subtitle: Text(outputLabel(current)),
+      trailing: const Icon(Icons.arrow_drop_down),
+      enabled: !busy && status['detected'] == true,
+      onTap: busy || status['detected'] != true
+          ? null
+          : () => chooseOutput(current),
+    );
+  }
+
   Widget adapterSettings() => card('Adapter Settings', [
     if (status['multi_controller'] is bool)
       SwitchListTile(
@@ -829,20 +924,7 @@ class _BlueBridgeScreenState extends State<BlueBridgeScreen>
                 await command('mode', {'multi_controller': v}, reset: true);
               },
       ),
-    if (!multi)
-      pick(
-        'USB output',
-        (status['output_mode'] as num?)?.toInt() ?? 1,
-        {for (var i = 0; i < outputs.length; i++) i + 1: outputs[i]},
-        (v) async {
-          if (multi) return;
-          if (!await confirm(
-            'Switch output to ${outputs[v - 1]}?${v == 5 ? ' Management will disconnect in Xbox 360 console mode. Hold BOOTSEL for 5 seconds on the adapter to return to MiSTer mode.' : ''}',
-          ))
-            return;
-          await command('output', {'mode': v});
-        },
-      ),
+    if (!multi) outputSetting(),
   ]);
   Widget overview() => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1794,7 +1876,11 @@ class _BlueBridgeScreenState extends State<BlueBridgeScreen>
                         overview(),
                     ],
                     if (section == 'Controller') controllerDetails(),
-                    if (section == 'Adapter Settings') adapterSettings(),
+                    if (section == 'Adapter Settings')
+                      ValueListenableBuilder<Map<String, dynamic>>(
+                        valueListenable: statusView,
+                        builder: (context, value, child) => adapterSettings(),
+                      ),
                     if (section == 'Profile Editor' && profile.isNotEmpty)
                       profileEditor(),
                     if (section == 'Paired Controllers') controllerPage(),
