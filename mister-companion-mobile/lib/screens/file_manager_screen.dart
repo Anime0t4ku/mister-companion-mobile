@@ -1,12 +1,20 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:flutter/material.dart';
 import 'package:file_picker/file_picker.dart';
+import 'package:archive/archive_io.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:share_plus/share_plus.dart';
 
 import '../main.dart';
 import '../services/connection_service.dart';
 import '../services/file_manager_service.dart';
+
+Future<void> _zipDownload((String, String) paths) async {
+  await ZipFileEncoder().zipDirectory(Directory(paths.$1), filename: paths.$2);
+}
 
 class FileManagerScreen extends StatefulWidget {
   const FileManagerScreen({super.key, this.connection, this.service});
@@ -23,6 +31,8 @@ class _FileManagerScreenState extends State<FileManagerScreen> {
   StreamSubscription<void>? subscription;
   String path = '/media/fat', query = '', sort = 'Name', message = '';
   String? host, clipboardHost;
+  bool reloadPending = false, exporting = false;
+  int connectionGeneration = 0;
   List<String> roots = ['/media/fat'], clipboard = [];
   List<RemoteEntry> entries = [];
   final selected = <String>{};
@@ -50,30 +60,36 @@ class _FileManagerScreenState extends State<FileManagerScreen> {
     host = connection.connectedHost;
     subscription = connection.stateChanges.listen((_) {
       if (!mounted) return;
+      final nextHost = connection.connectedHost;
+      if (host == nextHost) return;
+      connectionGeneration++;
       service.cancelled = true;
-      if (host != connection.connectedHost) {
-        path = '/media/fat';
+      if (nextHost != null && nextHost != clipboardHost) {
         clipboard = [];
         clipboardHost = null;
       }
-      host = connection.connectedHost;
+      host = nextHost;
       setState(() {
+        path = '/media/fat';
         entries = [];
         selected.clear();
       });
-      if (TabActivation.selectedIndex.value == 10 &&
-          connection.isConnected &&
-          !busy)
-        unawaited(refresh());
+      reloadPending = nextHost != null;
+      activated();
     });
     TabActivation.selectedIndex.addListener(activated);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) activated();
+    });
   }
 
   void activated() {
     if (TabActivation.selectedIndex.value == 10 &&
         connection.isConnected &&
-        !busy)
+        !busy) {
+      reloadPending = false;
       unawaited(refresh());
+    }
   }
 
   @override
@@ -89,6 +105,7 @@ class _FileManagerScreenState extends State<FileManagerScreen> {
   Future<void> run(Future<void> Function() action) async {
     if (busy || !connection.isConnected) return;
     final startHost = connection.connectedHost;
+    final generation = connectionGeneration;
     setState(() {
       busy = true;
       message = '';
@@ -103,9 +120,9 @@ class _FileManagerScreenState extends State<FileManagerScreen> {
     try {
       await action();
     } catch (e) {
-      if (mounted)
+      if (mounted && generation == connectionGeneration)
         setState(() {
-          message = e.toString();
+          message = service.cancelled ? 'Transfer cancelled.' : e.toString();
           log.add(message);
         });
     } finally {
@@ -115,19 +132,14 @@ class _FileManagerScreenState extends State<FileManagerScreen> {
           progress = null;
         });
     }
-    if (mounted && startHost != connection.connectedHost) {
-      setState(() {
-        entries = [];
-        selected.clear();
-      });
-    }
+    if (mounted && reloadPending) activated();
   }
 
   Future<void> load() async {
-    final startHost = connection.connectedHost;
+    final generation = connectionGeneration;
     final foundRoots = await service.roots();
     final found = await service.list(path);
-    if (!mounted || startHost != connection.connectedHost) return;
+    if (!mounted || generation != connectionGeneration) return;
     setState(() {
       roots = foundRoots;
       entries = found;
@@ -139,7 +151,13 @@ class _FileManagerScreenState extends State<FileManagerScreen> {
 
   Future<void> refresh() => run(load);
   void transfer(int current, int total) {
-    if (mounted) setState(() => progress = total > 0 ? current / total : null);
+    if (mounted && busy && !service.cancelled) {
+      setState(
+        () => progress = total > 0
+            ? (current / total).clamp(0.0, 1.0).toDouble()
+            : null,
+      );
+    }
   }
 
   Future<String?> ask(String title, {String value = ''}) async {
@@ -312,20 +330,117 @@ class _FileManagerScreenState extends State<FileManagerScreen> {
   Future<void> download() async {
     final items = entries.where((e) => selected.contains(e.path)).toList();
     if (items.isEmpty) return;
-    final startHost = connection.connectedHost;
-    final folder = await FilePicker.platform.getDirectoryPath(
-      dialogTitle: 'Choose download folder',
-    );
-    if (folder == null || !mounted || startHost != connection.connectedHost)
+    if (Platform.isIOS) {
+      await run(() => downloadForFiles(items));
       return;
+    }
+    final generation = connectionGeneration;
+    String? folder;
+    try {
+      folder = await FilePicker.platform.getDirectoryPath(
+        dialogTitle: 'Choose download folder',
+      );
+    } catch (error) {
+      if (mounted)
+        setState(() => message = 'Could not choose a download folder: $error');
+      return;
+    }
+    if (folder == null || !mounted || generation != connectionGeneration)
+      return;
+    final destination = folder;
     await run(() async {
       for (final e in items) {
         service.check();
-        var local = '$folder/${e.name}';
-        await service.download(e.path, local, transfer);
+        childPath(remoteParent(e.path), e.name);
+        await service.download(e.path, '$destination/${e.name}', transfer);
       }
-      if (mounted) setState(() => message = 'Download complete: $folder');
+      if (mounted) setState(() => message = 'Download complete: $destination');
     });
+  }
+
+  Future<void> downloadForFiles(List<RemoteEntry> items) async {
+    final cache = await getTemporaryDirectory();
+    service.check();
+    final staging = await cache.createTemp('mister-download-');
+    try {
+      final downloads = await Directory('${staging.path}/download').create();
+      for (final entry in items) {
+        service.check();
+        childPath(remoteParent(entry.path), entry.name);
+        await service.download(
+          entry.path,
+          '${downloads.path}/${entry.name}',
+          transfer,
+        );
+      }
+      service.check();
+      List<XFile> files;
+      if (items.any((entry) => entry.directory)) {
+        setState(() {
+          activity = 'Preparing ZIP for Files…';
+          progress = null;
+        });
+        final source = downloads.path;
+        final zipName = items.length == 1
+            ? '${items.single.name}.zip'
+            : 'MiSTer-download.zip';
+        final zipPath = '${staging.path}/$zipName';
+        final events = ReceivePort();
+        Isolate? encoder;
+        try {
+          encoder = await Isolate.spawn(
+            _zipDownload,
+            (source, zipPath),
+            onExit: events.sendPort,
+            onError: events.sendPort,
+          );
+          final result = await Future.any<Object?>([
+            events.first,
+            service.cancellation.then<Object?>((_) => null),
+          ]);
+          service.check();
+          if (result is List)
+            throw StateError('Could not prepare ZIP: ${result.first}');
+        } finally {
+          encoder?.kill(priority: Isolate.immediate);
+          events.close();
+        }
+        files = [XFile(zipPath)];
+      } else {
+        files = [
+          for (final entry in items) XFile('${downloads.path}/${entry.name}'),
+        ];
+      }
+      service.check();
+      if (!mounted) return;
+      final box = context.findRenderObject() as RenderBox?;
+      final origin = box != null && box.hasSize && !box.size.isEmpty
+          ? box.localToGlobal(Offset.zero) & box.size
+          : const Rect.fromLTWH(0, 0, 1, 1);
+      setState(() {
+        exporting = true;
+        progress = null;
+        activity = 'Choose Save to Files';
+      });
+      final result = await Share.shareXFiles(
+        files,
+        sharePositionOrigin: origin,
+      );
+      if (mounted && !service.cancelled) {
+        setState(
+          () => message = result.status == ShareResultStatus.dismissed
+              ? 'Export cancelled.'
+              : 'Export finished.',
+        );
+      }
+    } finally {
+      if (mounted) setState(() => exporting = false);
+      try {
+        await staging.delete(recursive: true);
+      } on FileSystemException {
+        // The OS can also clear the temporary download directory.
+      }
+    }
   }
 
   Future<void> paste() async {
@@ -819,7 +934,14 @@ class _FileManagerScreenState extends State<FileManagerScreen> {
                   overflow: TextOverflow.ellipsis,
                 ),
                 trailing: TextButton(
-                  onPressed: () => service.cancelled = true,
+                  onPressed: exporting || service.cancelled
+                      ? null
+                      : () {
+                          setState(() {
+                            service.cancelled = true;
+                            activity = 'Cancelling…';
+                          });
+                        },
                   child: const Text('Cancel'),
                 ),
               ),

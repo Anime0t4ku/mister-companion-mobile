@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -56,10 +57,20 @@ class FileManagerService {
   Future<String?> Function(String path, bool directory)? remoteConflict;
   Future<String?> Function(String path, bool directory)? localConflict;
   void Function(String)? onActivity;
-  bool cancelled = false;
+  static const _cancelKey = #fileManagerCancellation;
+  static const _downloadTimeout = Duration(seconds: 30);
+  Completer<void> _cancellation = Completer<void>();
+  bool get cancelled => _cancellation.isCompleted;
+  Future<void> get cancellation => _cancellation.future;
+  set cancelled(bool value) {
+    if (value && !cancelled) _cancellation.complete();
+    if (!value) _cancellation = Completer<void>();
+  }
+
   String? expectedHost;
   void check() {
-    if (cancelled) throw StateError('Transfer cancelled.');
+    final token = Zone.current[_cancelKey] as Completer<void>? ?? _cancellation;
+    if (token.isCompleted) throw StateError('Transfer cancelled.');
   }
 
   void protectRoot(String path) {
@@ -68,11 +79,21 @@ class FileManagerService {
     }
   }
 
-  Future<T> session<T>(Future<T> Function(SftpClient) action) {
+  Future<T> session<T>(
+    Future<T> Function(SftpClient) action, {
+    bool interruptible = false,
+  }) {
     check();
     if (expectedHost != null && expectedHost != connection.connectedHost)
       throw StateError('MiSTer connection changed.');
-    return connection.withSftp(action);
+    final token = _cancellation;
+    return connection.withSftp(
+      (sftp) => runZoned(() async {
+        check();
+        return action(sftp);
+      }, zoneValues: {_cancelKey: token}),
+      cancellation: interruptible ? token.future : null,
+    );
   }
 
   Future<List<String>> roots() => session((sftp) async {
@@ -86,7 +107,7 @@ class FileManagerService {
       }
     }
     return paths..sort();
-  });
+  }, interruptible: true);
   Future<List<RemoteEntry>> list(String path) => session((sftp) async {
     path = storagePath(path);
     final result = <RemoteEntry>[];
@@ -111,7 +132,7 @@ class FileManagerService {
       );
     }
     return result;
-  });
+  }, interruptible: true);
   Future<void> mkdir(String path) =>
       session((sftp) => sftp.mkdir(storagePath(path)));
   Future<void> rename(String from, String to) => session((sftp) async {
@@ -258,7 +279,10 @@ class FileManagerService {
     String remote,
     String local,
     void Function(int, int) progress,
-  ) => session((sftp) => _download(sftp, storagePath(remote), local, progress));
+  ) => session(
+    (sftp) => _download(sftp, storagePath(remote), local, progress),
+    interruptible: true,
+  );
   Future<void> _download(
     SftpClient sftp,
     String remote,
@@ -266,7 +290,13 @@ class FileManagerService {
     void Function(int, int) progress,
   ) async {
     check();
-    final attrs = await sftp.stat(remote, followLink: false);
+    final attrs = await sftp
+        .stat(remote, followLink: false)
+        .timeout(_downloadTimeout);
+    check();
+    if (attrs.isSymbolicLink) {
+      throw ArgumentError('Download the link target directly.');
+    }
     if (await FileSystemEntity.type(local) != FileSystemEntityType.notFound &&
         localConflict != null) {
       final resolved = await localConflict!(local, attrs.isDirectory);
@@ -285,12 +315,11 @@ class FileManagerService {
       }
       local = resolved;
     }
+    check();
     onActivity?.call('Downloading ${remoteName(remote)}');
-    if (attrs.isSymbolicLink)
-      throw ArgumentError('Download the link target directly.');
     if (attrs.isDirectory) {
       await Directory(local).create(recursive: true);
-      for (final e in await sftp.listdir(remote)) {
+      for (final e in await sftp.listdir(remote).timeout(_downloadTimeout)) {
         if (e.filename == '.' || e.filename == '..') continue;
         childPath(
           remote,
@@ -305,26 +334,48 @@ class FileManagerService {
       }
       return;
     }
-    final input = await sftp.open(remote);
-    final temp = File('$local.companion-part');
-    await temp.parent.create(recursive: true);
-    final output = temp.openWrite();
+    final temp = File(
+      '$local.companion-part-${DateTime.now().microsecondsSinceEpoch}',
+    );
+    final input = await sftp.open(remote).timeout(_downloadTimeout);
+    RandomAccessFile? output;
+    StreamIterator<Uint8List>? chunks;
     var received = 0;
     try {
-      await for (final chunk in input.read()) {
+      check();
+      await temp.parent.create(recursive: true);
+      check();
+      final sink = output = await temp.open(mode: FileMode.write);
+      final incoming = chunks = StreamIterator(input.read(length: attrs.size));
+      while (await incoming.moveNext().timeout(_downloadTimeout)) {
         check();
-        output.add(chunk);
+        final chunk = incoming.current;
+        await sink.writeFrom(chunk);
+        check();
         received += chunk.length;
         progress(received, attrs.size ?? 0);
       }
-      await output.flush();
-      await output.close();
+      if (attrs.size != null && received != attrs.size) {
+        throw StateError('The download ended before all bytes arrived.');
+      }
+      await sink.close();
+      output = null;
       check();
       await temp.rename(local);
     } finally {
-      await input.close();
-      await output.close();
-      if (await temp.exists()) await temp.delete();
+      if (chunks != null) {
+        // An outstanding read may only unblock once withSftp closes the transport.
+        unawaited(chunks.cancel().then<void>((_) {}, onError: (Object _) {}));
+      }
+      try {
+        await output?.close();
+      } catch (_) {}
+      try {
+        if (await temp.exists()) await temp.delete();
+      } catch (_) {}
+      try {
+        await input.close().timeout(const Duration(seconds: 2));
+      } catch (_) {}
     }
   }
 

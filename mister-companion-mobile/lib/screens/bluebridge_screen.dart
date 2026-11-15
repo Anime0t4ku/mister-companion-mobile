@@ -45,6 +45,7 @@ class _BlueBridgeScreenState extends State<BlueBridgeScreen>
   final statusView = ValueNotifier<Map<String, dynamic>>({});
   final captureView = ValueNotifier<Map<String, dynamic>>({});
   final diagnosticsView = ValueNotifier<Map<String, dynamic>>({});
+  bool explicitlySelectedController = false;
   String editorSection = 'Mapping';
   String controllerSearch = '';
   int? mappingFocus;
@@ -147,6 +148,7 @@ class _BlueBridgeScreenState extends State<BlueBridgeScreen>
         release = {};
         dirty = false;
         controller = -1;
+        explicitlySelectedController = false;
       });
       if (active && connection.isConnected && !busy) unawaited(refresh());
     });
@@ -320,10 +322,14 @@ class _BlueBridgeScreenState extends State<BlueBridgeScreen>
     final s = bbMap((await service.api('status'))['status']);
     final c = bbMap((await service.api('controllers'))['controllers']);
     final all = bbList(c['controllers']);
-    if (!all.any((e) => e['index'] == controller))
-      controller =
-          (c['connected_index'] as num?)?.toInt() ??
-          (all.isEmpty ? -1 : all.first['index'] as int);
+    if (!all.any(
+      (e) =>
+          e['index'] == controller &&
+          (e['connected'] == true || explicitlySelectedController),
+    )) {
+      controller = (c['connected_index'] as num?)?.toInt() ?? -1;
+      explicitlySelectedController = false;
+    }
     Map<String, dynamic> meta = {}, draft = {};
     if (controller >= 0) {
       meta = bbMap((await service.api('profiles'))['profiles']);
@@ -390,6 +396,7 @@ class _BlueBridgeScreenState extends State<BlueBridgeScreen>
       stopCapture();
       service.adapter = found.isEmpty ? '' : '${found.first['id']}';
       controller = -1;
+      explicitlySelectedController = false;
       dirty = false;
       profile = {};
       release = {};
@@ -413,6 +420,7 @@ class _BlueBridgeScreenState extends State<BlueBridgeScreen>
       stopCapture();
       service.adapter = found.isEmpty ? '' : '${found.first['id']}';
       controller = -1;
+      explicitlySelectedController = false;
       dirty = false;
       profile = {};
       release = {};
@@ -435,8 +443,13 @@ class _BlueBridgeScreenState extends State<BlueBridgeScreen>
     statusView.value = latest;
     if (jsonEncode(roster) != jsonEncode(controllers)) {
       setState(() => controllers = roster);
-      if (!controllers.any((c) => c['index'] == controller)) {
+      if (!controllers.any(
+        (c) =>
+            c['index'] == controller &&
+            (c['connected'] == true || explicitlySelectedController),
+      )) {
         controller = -1;
+        explicitlySelectedController = false;
         dirty = false;
         await load(reset: true);
       }
@@ -458,6 +471,7 @@ class _BlueBridgeScreenState extends State<BlueBridgeScreen>
     await run(() async {
       service.adapter = id;
       controller = -1;
+      explicitlySelectedController = false;
       dirty = false;
       release = {};
       await load(reset: true);
@@ -469,6 +483,7 @@ class _BlueBridgeScreenState extends State<BlueBridgeScreen>
     stopCapture();
     await run(() async {
       controller = index;
+      explicitlySelectedController = true;
       dirty = false;
       await load(reset: true);
     });
@@ -846,10 +861,7 @@ class _BlueBridgeScreenState extends State<BlueBridgeScreen>
           for (final group in outputGroups.entries) ...[
             Padding(
               padding: const EdgeInsets.fromLTRB(24, 12, 24, 4),
-              child: Text(
-                group.key,
-                style: Theme.of(ctx).textTheme.labelLarge,
-              ),
+              child: Text(group.key, style: Theme.of(ctx).textTheme.labelLarge),
             ),
             for (final output in group.value.entries)
               ListTile(
@@ -870,11 +882,13 @@ class _BlueBridgeScreenState extends State<BlueBridgeScreen>
     );
     if (!mounted || mode == null || mode == current) return;
     final note = switch (mode) {
-      5 => ' Management will disconnect. Hold BOOTSEL for 5 seconds on the '
-          'adapter to return to MiSTer mode.',
-      6 => ' BlueBridge presents your paired controller as a wired DualSense '
-          'for compatible computer games and apps. PS5 console support is '
-          'unavailable.',
+      5 =>
+        ' Management will disconnect. Hold BOOTSEL for 5 seconds on the '
+            'adapter to return to MiSTer mode.',
+      6 =>
+        ' BlueBridge presents your paired controller as a wired DualSense '
+            'for compatible computer games and apps. PS5 console support is '
+            'unavailable.',
       _ => '',
     };
     if (!await confirm('Switch output to ${outputLabel(mode)}?$note') ||
@@ -994,6 +1008,340 @@ class _BlueBridgeScreenState extends State<BlueBridgeScreen>
       ),
     ],
   );
+  Map<String, dynamic>? get selectedDs4 {
+    if (status['detected'] != true) return null;
+    for (final item in controllers) {
+      if (item['index'] == controller &&
+          item['kind'] == 4 &&
+          (item['connected'] == true || explicitlySelectedController)) {
+        return item;
+      }
+    }
+    return null;
+  }
+
+  Widget ds4Settings() {
+    final selected = selectedDs4;
+    final caps = bbMap(status['capabilities']);
+    if (selected == null ||
+        (caps['touch_mouse'] != true && caps['ds4_lightbar'] != true)) {
+      return const SizedBox.shrink();
+    }
+    final mouse = bbMap(status['touch_mouse']);
+    final aim = bbMap(status['ds4_aim']);
+    final lightbar = bbMap(status['lightbar']);
+    final controllerColour = bbList(lightbar['controllers'])
+        .where(
+          (item) =>
+              item['index'] == selected['index'] &&
+              item['id'] == selected['id'],
+        )
+        .firstOrNull;
+    final pointerReady =
+        mouse.isNotEmpty && (caps['ds4_gyro'] != true || aim.isNotEmpty);
+    return card('DualShock 4', [
+      if (caps['touch_mouse'] == true)
+        action(
+          'Touchpad and Gyro',
+          () => editDs4('touch-mouse', selected, mouse, aim),
+          enabled: pointerReady,
+        ),
+      if (caps['ds4_lightbar'] == true)
+        action(
+          'Light Bar Palette',
+          () => editDs4('lightbar/palette', selected, lightbar),
+          enabled: lightbar.isNotEmpty,
+        ),
+      if (controllerColour != null)
+        action(
+          'Controller Light Bar',
+          () => editDs4('lightbar/controller', selected, controllerColour),
+        ),
+      if ((caps['touch_mouse'] == true && !pointerReady) ||
+          (caps['ds4_lightbar'] == true && lightbar.isEmpty))
+        Text(
+          !_meetsVersion(daemonStatus?.version, '4.3.0')
+              ? 'Update Companion Remote to v4.3.0 or later.'
+              : 'Refresh to read the latest controller settings.',
+        ),
+    ]);
+  }
+
+  Future<void> editDs4(
+    String route,
+    Map<String, dynamic> selected,
+    Map<String, dynamic> settings, [
+    Map<String, dynamic> aim = const {},
+  ]) async {
+    final target = service;
+    final adapter = target.adapter;
+    final pointer = route == 'touch-mouse';
+    final palette = route == 'lightbar/palette';
+    final title = pointer
+        ? 'Touchpad and Gyro'
+        : palette
+        ? 'Light Bar Palette'
+        : 'Controller Light Bar';
+    bool enabled = settings['enabled'] == true;
+    bool gyro = aim['enabled'] == true || aim['enabled'] == 1;
+    int sensitivity = (aim['sensitivity'] as int? ?? 100).clamp(1, 200).toInt();
+    int activation = aim['activation'] as int? ?? 0;
+    int flags = aim['flags'] as int? ?? 0;
+    int pause = aim['pause_button'] as int? ?? 255;
+    int theme = settings['theme'] as int? ?? 0;
+    int player = settings['player'] as int? ?? 0;
+    bool custom = settings['custom_enabled'] == true;
+
+    String hex(dynamic rgb) => (rgb as List)
+        .map((channel) => (channel as int).toRadixString(16).padLeft(2, '0'))
+        .join()
+        .toUpperCase();
+    final colours = palette
+        ? (settings['players'] as List).map(hex).toList()
+        : pointer
+        ? <String>[]
+        : [hex(settings['rgb'])];
+    final form = GlobalKey<FormState>();
+    int paletteRevision = 0;
+    final payload = await showDialog<Map<String, dynamic>>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, update) {
+          Widget toggle(String label, bool value, ValueChanged<bool> change) =>
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text(label),
+                value: value,
+                onChanged: (v) => update(() => change(v)),
+              );
+          Widget choice(
+            String label,
+            int value,
+            Map<int, String> options,
+            ValueChanged<int> change,
+          ) => DropdownButtonFormField<int>(
+            key: ValueKey('$label:$value'),
+            isExpanded: true,
+            initialValue: options.containsKey(value)
+                ? value
+                : options.keys.first,
+            decoration: InputDecoration(labelText: label),
+            items: options.entries
+                .map(
+                  (item) => DropdownMenuItem(
+                    value: item.key,
+                    child: Text(item.value),
+                  ),
+                )
+                .toList(),
+            onChanged: (v) {
+              if (v != null) update(() => change(v));
+            },
+          );
+          Widget colourField(int index) => TextFormField(
+            key: ValueKey('colour:$index:$paletteRevision'),
+            initialValue: colours[index],
+            decoration: InputDecoration(
+              labelText: palette ? 'Player ${index + 1} color' : 'Custom color',
+              prefixText: '#',
+            ),
+            maxLength: 6,
+            validator: (value) =>
+                RegExp(r'^[0-9A-Fa-f]{6}$').hasMatch(value ?? '')
+                ? null
+                : 'Enter six hex digits.',
+            onChanged: (value) {
+              colours[index] = value;
+              if (palette && index < 2 && theme != 0) update(() => theme = 0);
+            },
+          );
+          final buttons = [
+            'Cross',
+            'Circle',
+            'Square',
+            'Triangle',
+            'L1',
+            'R1',
+            'L2',
+            'R2',
+            'Share',
+            'Options',
+            'L3',
+            'R3',
+            'PS',
+            'Touchpad click',
+          ];
+          List<int> rgb(String value) => [
+            for (final offset in [0, 2, 4])
+              int.parse(value.substring(offset, offset + 2), radix: 16),
+          ];
+          return AlertDialog(
+            title: Text(title),
+            scrollable: true,
+            content: Form(
+              key: form,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (pointer) ...[
+                    const Text(
+                      'These settings apply to the adapter. Mouse output requires single-controller MiSTer mode. Changes may restart the adapter.',
+                    ),
+                    toggle(
+                      'Use touchpad as a USB mouse',
+                      enabled,
+                      (value) => enabled = value,
+                    ),
+                    if (aim.isNotEmpty) ...[
+                      toggle(
+                        'Experimental gyro mouse',
+                        gyro,
+                        (value) => gyro = value,
+                      ),
+                      Text('Sensitivity: $sensitivity%'),
+                      Slider(
+                        value: sensitivity.toDouble(),
+                        min: 1,
+                        max: 200,
+                        divisions: 199,
+                        onChanged: (value) =>
+                            update(() => sensitivity = value.round()),
+                      ),
+                      choice('Activation', activation, {
+                        0: 'Always',
+                        1: 'Touchpad contact',
+                        2: 'Hold L2',
+                      }, (v) => activation = v),
+                      choice('Hold to pause and recenter', pause, {
+                        255: 'None',
+                        for (var i = 0; i < buttons.length; i++) i: buttons[i],
+                      }, (v) => pause = v),
+                      for (final entry in {
+                        1: 'Invert horizontal movement',
+                        2: 'Invert vertical movement',
+                        4: 'Use R2 for mouse click',
+                      }.entries)
+                        toggle(entry.value, flags & entry.key != 0, (value) {
+                          flags = value
+                              ? flags | entry.key
+                              : flags & ~entry.key;
+                        }),
+                      const Text(
+                        'Enable USB mouse output to use gyro. Hold pause while the controller is still to zero drift. R2 mouse click replaces gamepad R2.',
+                      ),
+                    ],
+                  ] else if (palette) ...[
+                    const Text('This palette applies to the adapter.'),
+                    choice(
+                      'Theme',
+                      theme,
+                      {0: 'Custom', 1: 'Sega', 2: 'Nintendo'},
+                      (value) {
+                        theme = value;
+                        if (value == 0) return;
+                        colours[0] = value == 1 ? '000040' : '400000';
+                        colours[1] = value == 1 ? '402000' : '004000';
+                        paletteRevision++;
+                      },
+                    ),
+                    for (var i = 0; i < colours.length; i++) colourField(i),
+                  ] else ...[
+                    Text('${selected['name'] ?? 'DualShock 4'}'),
+                    toggle(
+                      'Override with a custom color',
+                      custom,
+                      (value) => custom = value,
+                    ),
+                    if (custom)
+                      colourField(0)
+                    else
+                      choice('Player color', player, {
+                        0: 'Automatic',
+                        for (var i = 1; i <= 4; i++) i: 'Player $i',
+                      }, (v) => player = v),
+                  ],
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: () {
+                  if (form.currentState?.validate() != true) return;
+                  Navigator.pop(ctx, <String, dynamic>{
+                    if (pointer) 'enabled': enabled,
+                    if (pointer && aim.isNotEmpty)
+                      'ds4_aim': {
+                        'enabled': gyro,
+                        'sensitivity': sensitivity,
+                        'activation': activation,
+                        'flags': flags,
+                        'pause_button': pause,
+                      },
+                    if (palette) 'theme': theme,
+                    if (palette) 'players': colours.map(rgb).toList(),
+                    if (!pointer && !palette) ...{
+                      'index': selected['index'],
+                      'id': selected['id'],
+                      'player': player,
+                      'custom_enabled': custom,
+                      'rgb': custom ? rgb(colours.single) : settings['rgb'],
+                    },
+                  });
+                },
+                child: const Text('Save'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    if (payload == null || !mounted) return;
+    await run(() async {
+      final current = selectedDs4;
+      if (service != target ||
+          service.adapter != adapter ||
+          current == null ||
+          current['index'] != selected['index'] ||
+          current['id'] != selected['id']) {
+        throw StateError(
+          'Controller selection changed. Reopen DualShock 4 settings.',
+        );
+      }
+      final result = await target.api(route, payload: payload);
+      if (bbMap(result['mouse'])['restart_required'] == true) {
+        for (var attempt = 0; attempt < 4; attempt++) {
+          await Future<void>.delayed(const Duration(seconds: 1));
+          if (!mounted || service != target || service.adapter != adapter)
+            return;
+          Map<String, dynamic> latest;
+          try {
+            latest = bbMap((await target.api('status'))['status']);
+          } catch (_) {
+            continue;
+          }
+          if (latest['detected'] == true &&
+              bbMap(latest['touch_mouse'])['active'] == payload['enabled'] &&
+              bbMap(latest['ds4_aim'])['restart_required'] != true) {
+            await load();
+            return;
+          }
+        }
+        if (mounted)
+          setState(
+            () =>
+                message = 'Settings saved. Refresh after the adapter restarts.',
+          );
+      } else {
+        await load();
+      }
+    });
+  }
+
   Widget controllerDetails() => card('Controllers and profiles', [
     pick('Controller', controller, {
       for (final c in controllers)
@@ -1875,7 +2223,13 @@ class _BlueBridgeScreenState extends State<BlueBridgeScreen>
                       ] else
                         overview(),
                     ],
-                    if (section == 'Controller') controllerDetails(),
+                    if (section == 'Controller') ...[
+                      controllerDetails(),
+                      ValueListenableBuilder<Map<String, dynamic>>(
+                        valueListenable: statusView,
+                        builder: (context, value, child) => ds4Settings(),
+                      ),
+                    ],
                     if (section == 'Adapter Settings')
                       ValueListenableBuilder<Map<String, dynamic>>(
                         valueListenable: statusView,

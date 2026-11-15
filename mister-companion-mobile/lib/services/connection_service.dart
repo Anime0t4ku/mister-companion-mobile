@@ -247,17 +247,43 @@ class ConnectionService {
   }
 
   /// Dedicated, tracked job session; file browsing never owns the control connection.
-  Future<T> withSftp<T>(Future<T> Function(SftpClient sftp) action) {
+  Future<T> withSftp<T>(
+    Future<T> Function(SftpClient sftp) action, {
+    Future<void>? cancellation,
+  }) {
     return _runTrackedOperation(() async {
-      final client = await _openJobClient();
-      if (client == null) throw StateError('Connect to MiSTer first.');
-      SftpClient? sftp;
+      const setupTimeout = Duration(seconds: 15);
+      var abandoned = false;
+      Future<R> interruptible<R>(Future<R> pending) => cancellation == null
+          ? pending
+          : Future.any<R>([
+              pending,
+              cancellation.then<R>(
+                (_) => throw StateError('Transfer cancelled.'),
+              ),
+            ]);
+
+      final opening = _openJobClient(timeout: setupTimeout).then((
+        client,
+      ) async {
+        if (abandoned) {
+          await _cleanupClient(client);
+          return null;
+        }
+        return client;
+      });
+      SSHClient? client;
       try {
-        sftp = await client.sftp();
-        return await action(sftp);
+        client = await interruptible(opening.timeout(setupTimeout));
+        if (client == null) throw StateError('Connect to MiSTer first.');
+        final sftp = await interruptible(client.sftp().timeout(setupTimeout));
+        return await interruptible(action(sftp));
       } finally {
-        await _closeSftpSafely(sftp);
-        await _cleanupClient(client);
+        abandoned = true;
+        if (client != null) {
+          // Closing the dedicated transport also unblocks pending SFTP requests.
+          await _cleanupClient(client);
+        }
       }
     });
   }
@@ -286,7 +312,7 @@ class ConnectionService {
     return "'${value.replaceAll("'", "'\"'\"'")}'";
   }
 
-  Future<SSHClient?> _openJobClient() async {
+  Future<SSHClient?> _openJobClient({Duration? timeout}) async {
     final host = _connectedHost ?? _lastHost;
     final username = _lastUsername;
     final password = _lastPassword;
@@ -295,7 +321,7 @@ class ConnectionService {
       return null;
     }
 
-    final socket = await SSHSocket.connect(host, 22);
+    final socket = await SSHSocket.connect(host, 22, timeout: timeout);
 
     final client = SSHClient(
       socket,
@@ -304,8 +330,14 @@ class ConnectionService {
       keepAliveInterval: const Duration(seconds: 10),
     );
 
-    await client.run('echo connected');
-    return client;
+    try {
+      final ready = client.run('echo connected');
+      await (timeout == null ? ready : ready.timeout(timeout));
+      return client;
+    } catch (_) {
+      await _cleanupClient(client);
+      rethrow;
+    }
   }
 
   Future<ConnectionResult> _ensureRemoteDirectoryOnClient(
