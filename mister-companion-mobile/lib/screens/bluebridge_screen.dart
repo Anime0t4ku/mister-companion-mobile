@@ -70,11 +70,17 @@ class _BlueBridgeScreenState extends State<BlueBridgeScreen>
   int controller = -1,
       profileIndex = 0,
       identityTarget = -1,
-      rumbleStrength = 128;
+      rumbleStrength = 128,
+      overridePickerRevision = 0;
   final name = TextEditingController();
   static const outputGroups = {
     'MiSTer': {1: 'MiSTer'},
-    'Computer': {2: 'X-Input', 3: 'Generic HID', 6: 'DualSense (PC/Mac)'},
+    'Computer': {
+      2: 'X-Input (BlueBridge)',
+      7: 'X-Input (X360)',
+      3: 'Generic HID',
+      6: 'DualSense',
+    },
     'Console': {4: 'Nintendo Switch', 5: 'Xbox 360'},
   };
   static final _releaseVersion = RegExp(
@@ -98,7 +104,40 @@ class _BlueBridgeScreenState extends State<BlueBridgeScreen>
     return null;
   }
 
+  static const managementWarning =
+      'On some devices, this mode may lose the USB serial connection, so '
+      'BlueBridge management will be unavailable. Hold BOOTSEL for 5 seconds '
+      'to disconnect all controllers and return to MiSTer mode. Saved output '
+      'overrides are preserved and apply again when the controller reconnects.';
+
+  String? get newOutputDaemonRequirement =>
+      _meetsVersion(daemonStatus?.version, '4.4.0')
+          ? null
+          : 'Requires Companion Remote v4.4.0 or later.';
+
+  String? get rightClickDaemonRequirement =>
+      _meetsVersion(daemonStatus?.version, '4.3.2')
+          ? null
+          : 'Requires Companion Remote v4.3.2 or later.';
+
+  String? outputRequirement(int mode) {
+    if (mode == 6) return dualSenseRequirement;
+    if (mode == 7) {
+      if (bbMap(status['capabilities'])['native_xinput_modes'] != true) {
+        return 'Requires BlueBridge firmware v2.0.0 or later.';
+      }
+      return newOutputDaemonRequirement;
+    }
+    return null;
+  }
+
+  bool get dynamicOutput =>
+      bbMap(status['capabilities'])['controller_output_override'] == true;
+  bool get multiEnabled =>
+      (status['multi_controller_enabled'] ?? status['multi_controller']) == true;
+
   String outputLabel(int mode) {
+    if (mode == 0) return 'Default (adapter output)';
     for (final outputs in outputGroups.values) {
       if (outputs.containsKey(mode)) return outputs[mode]!;
     }
@@ -849,42 +888,49 @@ class _BlueBridgeScreenState extends State<BlueBridgeScreen>
     if (target == 'Diagnostics') pollDiagnostics();
   }
 
-  Future<void> chooseOutput(int current) async {
-    final selectedService = service;
-    final selectedAdapter = service.adapter;
-    final requirement = dualSenseRequirement;
-    final mode = await showDialog<int>(
-      context: context,
-      builder: (ctx) => SimpleDialog(
-        title: const Text('USB output'),
-        children: [
-          for (final group in outputGroups.entries) ...[
-            Padding(
-              padding: const EdgeInsets.fromLTRB(24, 12, 24, 4),
-              child: Text(group.key, style: Theme.of(ctx).textTheme.labelLarge),
-            ),
-            for (final output in group.value.entries)
+  Future<int?> pickOutput(int current, {bool forController = false}) =>
+      showDialog<int>(
+        context: context,
+        builder: (ctx) => SimpleDialog(
+          title: Text(forController ? 'Controller output override' : 'USB output'),
+          children: [
+            if (forController)
               ListTile(
                 contentPadding: const EdgeInsets.symmetric(horizontal: 24),
-                title: Text(output.value),
-                subtitle: output.key == 6 && requirement != null
-                    ? Text(requirement)
-                    : null,
-                selected: output.key == current,
-                enabled: output.key != 6 || requirement == null,
-                onTap: output.key == 6 && requirement != null
-                    ? null
-                    : () => Navigator.pop(ctx, output.key),
+                title: Text(outputLabel(0)),
+                selected: current == 0,
+                onTap: () => Navigator.pop(ctx, 0),
               ),
+            for (final group in outputGroups.entries) ...[
+              Padding(
+                padding: const EdgeInsets.fromLTRB(24, 12, 24, 4),
+                child: Text(group.key, style: Theme.of(ctx).textTheme.labelLarge),
+              ),
+              for (final output in group.value.entries)
+                ListTile(
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 24),
+                  title: Text(output.value),
+                  subtitle: outputRequirement(output.key) == null
+                      ? null
+                      : Text(outputRequirement(output.key)!),
+                  selected: output.key == current,
+                  enabled: outputRequirement(output.key) == null,
+                  onTap: outputRequirement(output.key) == null
+                      ? () => Navigator.pop(ctx, output.key)
+                      : null,
+                ),
+            ],
           ],
-        ],
-      ),
-    );
+        ),
+      );
+
+  Future<void> chooseOutput(int current) async {
+    final target = service;
+    final adapter = service.adapter;
+    final mode = await pickOutput(current);
     if (!mounted || mode == null || mode == current) return;
     final note = switch (mode) {
-      5 =>
-        ' Management will disconnect. Hold BOOTSEL for 5 seconds on the '
-            'adapter to return to MiSTer mode.',
+      5 || 7 => ' $managementWarning',
       6 =>
         ' BlueBridge presents your paired controller as a wired DualSense '
             'for compatible computer games and apps. PS5 console support is '
@@ -893,14 +939,105 @@ class _BlueBridgeScreenState extends State<BlueBridgeScreen>
     };
     if (!await confirm('Switch output to ${outputLabel(mode)}?$note') ||
         !mounted ||
-        service != selectedService ||
-        service.adapter != selectedAdapter ||
+        service != target ||
+        service.adapter != adapter ||
         status['detected'] != true ||
-        multi ||
-        (mode == 6 && dualSenseRequirement != null)) {
+        (multi && !dynamicOutput) ||
+        outputRequirement(mode) != null) {
       return;
     }
-    await command('output', {'mode': mode});
+    await run(() async {
+      if (service != target || service.adapter != adapter) {
+        throw StateError('Adapter selection changed. Choose the output again.');
+      }
+      await target.api('output', payload: {'mode': mode});
+      await load();
+    });
+  }
+
+  Map<String, dynamic>? get selectedOutputController => controllers
+      .where((item) => item['index'] == controller)
+      .firstOrNull;
+
+  Widget outputOverrideSetting() {
+    final selected = selectedOutputController;
+    if (!dynamicOutput || selected == null) return const SizedBox.shrink();
+    final mode = (selected['output_override'] as num?)?.toInt() ?? 0;
+    final requirement = newOutputDaemonRequirement;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: DropdownButtonFormField<int>(
+        initialValue: mode,
+        key: ValueKey('outputOverride:${selected['id']}:$mode:$overridePickerRevision'),
+        isExpanded: true,
+        decoration: const InputDecoration(
+          labelText: 'Controller USB output override',
+        ),
+        items: [
+          DropdownMenuItem(value: 0, child: Text(outputLabel(0))),
+          for (final group in outputGroups.entries) ...[
+            DropdownMenuItem<int>(
+              enabled: false,
+              child: Text(
+                group.key,
+                style: Theme.of(context).textTheme.labelLarge,
+              ),
+            ),
+            for (final output in group.value.entries)
+              DropdownMenuItem(
+                value: output.key,
+                enabled: outputRequirement(output.key) == null,
+                child: Text(output.value, overflow: TextOverflow.ellipsis),
+              ),
+          ],
+        ],
+        onChanged: busy || requirement != null
+            ? null
+            : (value) async {
+                if (value == null) return;
+                await chooseOutputOverride(selected, mode: value);
+                if (mounted) setState(() => overridePickerRevision++);
+              },
+      ),
+    );
+  }
+
+  Future<void> chooseOutputOverride(
+    Map<String, dynamic> selected, {
+    required int mode,
+  }) async {
+    final target = service;
+    final adapter = target.adapter;
+    final index = selected['index'];
+    final id = selected['id'];
+    final current = (selected['output_override'] as num?)?.toInt() ?? 0;
+    if (!mounted || mode == current) return;
+    final warning = mode == 5 || mode == 7 ? '\n\n$managementWarning' : '';
+    if (!await confirm(
+          'Save ${outputLabel(mode)} for ${selected['name']}? '
+          'This applies on the next controller connection.$warning',
+        ) ||
+        !mounted ||
+        service != target ||
+        service.adapter != adapter ||
+        !dynamicOutput ||
+        newOutputDaemonRequirement != null ||
+        outputRequirement(mode) != null) {
+      return;
+    }
+    await run(() async {
+      final current = selectedOutputController;
+      if (service != target || service.adapter != adapter ||
+          current == null || current['index'] != index || current['id'] != id) {
+        throw StateError('Controller selection changed. Reopen its output override.');
+      }
+      await target.api('controllers/output', payload: {
+        'index': index,
+        'id': id,
+        'mode': mode,
+      });
+      await load();
+    });
   }
 
   Widget outputSetting() {
@@ -925,7 +1062,7 @@ class _BlueBridgeScreenState extends State<BlueBridgeScreen>
         subtitle: const Text(
           'MiSTer only. Turbo and macros are disabled. Changing mode restarts the adapter.',
         ),
-        value: multi,
+        value: multiEnabled,
         onChanged: busy
             ? null
             : (v) async {
@@ -938,7 +1075,7 @@ class _BlueBridgeScreenState extends State<BlueBridgeScreen>
                 await command('mode', {'multi_controller': v}, reset: true);
               },
       ),
-    if (!multi) outputSetting(),
+    if (!multi || dynamicOutput) outputSetting(),
   ]);
   Widget overview() => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1024,11 +1161,13 @@ class _BlueBridgeScreenState extends State<BlueBridgeScreen>
     final selected = selectedDs4;
     final caps = bbMap(status['capabilities']);
     if (selected == null ||
-        (caps['touch_mouse'] != true && caps['ds4_lightbar'] != true)) {
+        (caps['touch_mouse'] != true && caps['ds4_lightbar'] != true &&
+            caps['ds4_right_click'] != true)) {
       return const SizedBox.shrink();
     }
     final mouse = bbMap(status['touch_mouse']);
     final aim = bbMap(status['ds4_aim']);
+    final rightClick = bbMap(status['ds4_mouse']);
     final lightbar = bbMap(status['lightbar']);
     final controllerColour = bbList(lightbar['controllers'])
         .where(
@@ -1046,6 +1185,18 @@ class _BlueBridgeScreenState extends State<BlueBridgeScreen>
           () => editDs4('touch-mouse', selected, mouse, aim),
           enabled: pointerReady,
         ),
+      if (caps['ds4_right_click'] == true) ...[
+        action(
+          'Touchpad Right-click',
+          () => editDs4RightClick(selected, rightClick),
+          enabled: rightClick.isNotEmpty && rightClickDaemonRequirement == null,
+        ),
+        if (rightClickDaemonRequirement != null || rightClick.isEmpty)
+          Text(
+            rightClickDaemonRequirement ??
+                'Refresh to read the right-click setting.',
+          ),
+      ],
       if (caps['ds4_lightbar'] == true)
         action(
           'Light Bar Palette',
@@ -1065,6 +1216,65 @@ class _BlueBridgeScreenState extends State<BlueBridgeScreen>
               : 'Refresh to read the latest controller settings.',
         ),
     ]);
+  }
+
+  Future<void> editDs4RightClick(
+    Map<String, dynamic> selected,
+    Map<String, dynamic> settings,
+  ) async {
+    final target = service;
+    final adapter = target.adapter;
+    final index = selected['index'];
+    final id = selected['id'];
+    var enabled = settings['right_click'] == true;
+    final value = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, update) => AlertDialog(
+          title: const Text('DS4 Touchpad Right-click'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Right-click on the right half of the touchpad'),
+                  value: enabled,
+                  onChanged: (v) => update(() => enabled = v),
+                ),
+                const Text(
+                  'This setting applies to the adapter. Off: the whole touchpad '
+                  'clicks left. On: the left half clicks '
+                  'left and the right half clicks right. A held click keeps its '
+                  'button until release. Mouse output must also be enabled. '
+                  'Saving does not restart the adapter.',
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, enabled),
+              child: const Text('Save'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (value == null || !mounted) return;
+    await run(() async {
+      final current = selectedDs4;
+      if (service != target || service.adapter != adapter ||
+          current == null || current['index'] != index || current['id'] != id) {
+        throw StateError('Controller selection changed. Reopen DualShock 4 settings.');
+      }
+      await target.api('ds4-mouse', payload: {'right_click': value});
+      await load();
+    });
   }
 
   Future<void> editDs4(
@@ -1348,6 +1558,7 @@ class _BlueBridgeScreenState extends State<BlueBridgeScreen>
         c['index'] as int:
             '${c['name']} · ${c['connected'] == true ? 'Connected' : 'Offline'}',
     }, selectController),
+    outputOverrideSetting(),
     if (profiles.isNotEmpty)
       pick(
         'Profile',
