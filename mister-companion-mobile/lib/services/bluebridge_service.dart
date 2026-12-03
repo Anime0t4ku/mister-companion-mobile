@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:http/http.dart' as http;
 
 import 'connection_service.dart';
+import 'bluebridge_capabilities.dart';
 import 'remote_service.dart';
 
 Map<String, dynamic> bbMap(dynamic value) =>
@@ -24,11 +25,28 @@ class BlueBridgeService {
     Map<String, dynamic>? payload,
     Uint8List? bytes,
   }) async {
+    final selectedAdapter = adapter;
+    final route = path.split('?').first;
     final host = this.host;
     if (!connection.isConnected ||
         host == null ||
         host != connection.connectedHost)
       throw StateError('Connect to MiSTer first.');
+    if (route.startsWith('firmware/') && route != 'firmware/cancel') {
+      if (selectedAdapter.isEmpty)
+        throw StateError('Select a BlueBridge adapter first.');
+      final current = await api('status');
+      if (selectedAdapter != adapter)
+        throw StateError('Adapter selection changed.');
+      if (!BlueBridgeCapabilities.canUpdate(
+        bbMap(current['status']),
+        current['version'],
+      )) {
+        throw StateError(
+          'Connect a supported adapter and update Companion Remote to v4.5.0 before installing firmware.',
+        );
+      }
+    }
     final q = path.indexOf('?');
     final uri = Uri(
       scheme: 'http',
@@ -56,6 +74,11 @@ class BlueBridgeService {
             );
     if (host != connection.connectedHost || !connection.isConnected)
       throw StateError('MiSTer connection changed. Refresh BlueBridge.');
+    if (adapter != selectedAdapter) {
+      throw StateError(
+        'BlueBridge adapter selection changed. Refresh and retry.',
+      );
+    }
     Map<String, dynamic> result;
     try {
       result = bbMap(jsonDecode(response.body));
@@ -70,6 +93,11 @@ class BlueBridgeService {
       throw StateError(
         '${result['message'] ?? result['error'] ?? 'BlueBridge request failed (${response.statusCode})'}',
       );
+    if (route == 'status' && result['status'] is Map) {
+      final status = bbMap(result['status']);
+      status['remote_daemon_version'] = result['version'];
+      result['status'] = status;
+    }
     return result;
   }
 

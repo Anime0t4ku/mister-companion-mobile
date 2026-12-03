@@ -1,5 +1,6 @@
 import '../widgets/remote_daemon_panels.dart';
 import 'script_task_log_screen.dart';
+
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -11,6 +12,7 @@ import 'package:file_picker/file_picker.dart';
 import '../main.dart';
 import '../services/connection_service.dart';
 import '../services/bluebridge_service.dart';
+import '../services/bluebridge_capabilities.dart';
 import '../services/remote_service.dart';
 
 class BlueBridgeScreen extends StatefulWidget {
@@ -83,16 +85,19 @@ class _BlueBridgeScreenState extends State<BlueBridgeScreen>
     },
     'Console': {4: 'Nintendo Switch', 5: 'Xbox 360'},
   };
-  static final _releaseVersion = RegExp(
-    r'^v?(\d+\.\d+\.\d+)(-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$',
-  );
+  bool _meetsVersion(Object? version, String minimum) =>
+      BlueBridgeCapabilities.atLeast(version, minimum);
 
-  bool _meetsVersion(Object? version, String minimum) {
-    final match = _releaseVersion.firstMatch(version?.toString().trim() ?? '');
-    if (match == null) return false;
-    final order = compareVersionStrings(match.group(1)!, minimum);
-    return order > 0 || (order == 0 && match.group(2) == null);
-  }
+  bool feature(String name) => BlueBridgeCapabilities.supports(status, name);
+  bool get lite => BlueBridgeCapabilities.isLite(status);
+  Object? get firmwareDaemonVersion =>
+      status['remote_daemon_version'] ?? daemonStatus?.version;
+  bool get firmwareReady =>
+      connection.isConnected &&
+      service.adapter.isNotEmpty &&
+      BlueBridgeCapabilities.canUpdate(status, firmwareDaemonVersion);
+  List<String> get editorSections =>
+      BlueBridgeCapabilities.editorSections(status);
 
   String? get dualSenseRequirement {
     if (!_meetsVersion(status['firmware'], '1.1.0')) {
@@ -112,15 +117,17 @@ class _BlueBridgeScreenState extends State<BlueBridgeScreen>
 
   String? get newOutputDaemonRequirement =>
       _meetsVersion(daemonStatus?.version, '4.4.0')
-          ? null
-          : 'Requires Companion Remote v4.4.0 or later.';
+      ? null
+      : 'Requires Companion Remote v4.4.0 or later.';
 
   String? get rightClickDaemonRequirement =>
       _meetsVersion(daemonStatus?.version, '4.3.2')
-          ? null
-          : 'Requires Companion Remote v4.3.2 or later.';
+      ? null
+      : 'Requires Companion Remote v4.3.2 or later.';
 
   String? outputRequirement(int mode) {
+    if (lite && mode != 1)
+      return 'BlueBridge Lite supports MiSTer output only.';
     if (mode == 6) return dualSenseRequirement;
     if (mode == 7) {
       if (bbMap(status['capabilities'])['native_xinput_modes'] != true) {
@@ -131,10 +138,10 @@ class _BlueBridgeScreenState extends State<BlueBridgeScreen>
     return null;
   }
 
-  bool get dynamicOutput =>
-      bbMap(status['capabilities'])['controller_output_override'] == true;
+  bool get dynamicOutput => feature('controller_output_override');
   bool get multiEnabled =>
-      (status['multi_controller_enabled'] ?? status['multi_controller']) == true;
+      (status['multi_controller_enabled'] ?? status['multi_controller']) ==
+      true;
 
   String outputLabel(int mode) {
     if (mode == 0) return 'Default (adapter output)';
@@ -182,6 +189,7 @@ class _BlueBridgeScreenState extends State<BlueBridgeScreen>
         profiles = [];
         profile = {};
         status = {};
+        statusView.value = {};
         daemonStatus = null;
         section = 'Overview';
         release = {};
@@ -359,6 +367,25 @@ class _BlueBridgeScreenState extends State<BlueBridgeScreen>
     if (service.adapter.isEmpty) return;
     final selectedAdapter = service.adapter;
     final s = bbMap((await service.api('status'))['status']);
+    if (!mounted || service.adapter != selectedAdapter) return;
+    if (s['detected'] != true) {
+      setState(() {
+        status = s;
+        statusView.value = s;
+        profile = {};
+        release = {};
+        dirty = false;
+        section = 'Overview';
+      });
+      return;
+    }
+    if (BlueBridgeCapabilities.edition(s) !=
+        BlueBridgeCapabilities.edition(status)) {
+      reset = true;
+      dirty = false;
+      release = {};
+      editorSection = 'Mapping';
+    }
     final c = bbMap((await service.api('controllers'))['controllers']);
     final all = bbList(c['controllers']);
     if (!all.any(
@@ -390,6 +417,7 @@ class _BlueBridgeScreenState extends State<BlueBridgeScreen>
     setState(() {
       status = s;
       statusView.value = s;
+      if (!editorSections.contains(editorSection)) editorSection = 'Mapping';
       controllers = all;
       profileMeta = meta;
       profiles = bbList(meta['profiles']);
@@ -425,6 +453,7 @@ class _BlueBridgeScreenState extends State<BlueBridgeScreen>
       setState(() {
         adapters = [];
         status = {};
+        statusView.value = {};
       });
       return;
     }
@@ -444,9 +473,9 @@ class _BlueBridgeScreenState extends State<BlueBridgeScreen>
     if (service.adapter.isEmpty) {
       setState(() {
         status = {};
+        statusView.value = {};
         profile = {};
-        message =
-            'No BlueBridge adapters found. Connect an adapter to MiSTer and refresh.';
+        message = 'No BlueBridge adapters found. Connect an adapter to MiSTer and refresh.';
       });
       return;
     }
@@ -466,6 +495,7 @@ class _BlueBridgeScreenState extends State<BlueBridgeScreen>
       setState(() {
         adapters = found;
         status = {};
+        statusView.value = {};
       });
       if (service.adapter.isNotEmpty) await load(reset: true);
       return;
@@ -474,6 +504,34 @@ class _BlueBridgeScreenState extends State<BlueBridgeScreen>
       setState(() => adapters = found);
     if (service.adapter.isEmpty) return;
     final latest = bbMap((await service.api('status'))['status']);
+    if (!mounted) return;
+    if (latest['detected'] != true) {
+      setState(() {
+        status = latest;
+        statusView.value = latest;
+        profile = {};
+        release = {};
+        dirty = false;
+        section = 'Overview';
+      });
+      return;
+    }
+    final contextChanged =
+        BlueBridgeCapabilities.edition(latest) !=
+            BlueBridgeCapabilities.edition(status) ||
+        jsonEncode(latest['capabilities']) !=
+            jsonEncode(status['capabilities']);
+    if (contextChanged) {
+      setState(() {
+        status = latest;
+        statusView.value = latest;
+        dirty = false;
+        release = {};
+        editorSection = 'Mapping';
+      });
+      await load(reset: true);
+      return;
+    }
     final roster = bbList(
       bbMap((await service.api('controllers'))['controllers'])['controllers'],
     );
@@ -554,27 +612,33 @@ class _BlueBridgeScreenState extends State<BlueBridgeScreen>
           payload: {'profile': index, 'input': i, 'output': mapping[i]},
         );
       }
-      await service.api(
-        'profile/tuning',
-        payload: {
-          'profile': index,
-          for (final key in ['invert_x', 'invert_y', 'invert_rx', 'invert_ry'])
-            key: profile[key] ?? false,
-          for (final key in [
-            'deadzone_left',
-            'deadzone_right',
-            'trigger_deadzone',
-            'turbo_rate_hz',
-            'turbo_mask',
-            'turbo_modifier',
-            'turbo_enabled',
-            'turbo_control_mode',
-            'turbo_control_button',
-          ])
-            key: profile[key] ?? 0,
-        },
-      );
-      if (!multi) {
+      if (feature('profile_tuning'))
+        await service.api(
+          'profile/tuning',
+          payload: {
+            'profile': index,
+            for (final key in [
+              'invert_x',
+              'invert_y',
+              'invert_rx',
+              'invert_ry',
+            ])
+              key: profile[key] ?? false,
+            for (final key in [
+              'deadzone_left',
+              'deadzone_right',
+              'trigger_deadzone',
+              'turbo_rate_hz',
+              'turbo_mask',
+              'turbo_modifier',
+              'turbo_enabled',
+              'turbo_control_mode',
+              'turbo_control_button',
+            ])
+              key: profile[key] ?? 0,
+          },
+        );
+      if (!multi && feature('macros')) {
         final macros = bbList(profile['macros']);
         for (var i = 0; i < macros.length; i++) {
           await service.api(
@@ -677,9 +741,8 @@ class _BlueBridgeScreenState extends State<BlueBridgeScreen>
       final result = await service.api(route);
       final bytes = Uint8List.fromList(
         utf8.encode(
-          const JsonEncoder.withIndent(
-            '  ',
-          ).convert(key.isEmpty ? result : result[key]),
+          const JsonEncoder.withIndent('  ')
+              .convert(key.isEmpty ? result : result[key]),
         ),
       );
       await FilePicker.platform.saveFile(
@@ -708,9 +771,26 @@ class _BlueBridgeScreenState extends State<BlueBridgeScreen>
   }
 
   Future<void> firmware(bool online) async {
+    if (!firmwareReady) {
+      if (mounted)
+        setState(
+          () => message = 'Connect an adapter and update Companion Remote to v4.5.0 before installing firmware.',
+        );
+      return;
+    }
+    final targetService = service;
+    final targetAdapter = service.adapter;
+    final targetEdition = BlueBridgeCapabilities.edition(status);
+    bool sameTarget() =>
+        identical(service, targetService) &&
+        service.adapter == targetAdapter &&
+        targetService.host == connection.connectedHost &&
+        connection.isConnected;
+
     Uint8List? data;
     if (online) {
-      if (release['available'] != true) return;
+      if (release['available'] != true || release['edition'] != targetEdition)
+        return;
     } else {
       final result = await FilePicker.platform.pickFiles(
         type: FileType.custom,
@@ -727,6 +807,10 @@ class _BlueBridgeScreenState extends State<BlueBridgeScreen>
       }
     }
     await run(() async {
+      if (!sameTarget())
+        throw StateError(
+          'Adapter selection changed. Select the firmware again.',
+        );
       final info = bbMap(
         (await service.api(
           online ? 'firmware/download' : 'firmware/inspect',
@@ -735,6 +819,16 @@ class _BlueBridgeScreenState extends State<BlueBridgeScreen>
         ))['firmware'],
       );
       if (!mounted) return;
+      if (!sameTarget() ||
+          info['edition'] != targetEdition ||
+          info['family'] != (targetEdition == 'lite' ? 'RP2040' : 'RP2350')) {
+        if (sameTarget()) {
+          await targetService.api('firmware/cancel', payload: {});
+        }
+        throw StateError(
+          'Firmware does not match the selected BlueBridge adapter.',
+        );
+      }
       final ok = await confirm(
         'Install firmware v${info['version']} over v${info['current_version']}?\n${info['relation'] == 'same'
             ? 'This is the same version.\n'
@@ -746,6 +840,10 @@ class _BlueBridgeScreenState extends State<BlueBridgeScreen>
         await service.api('firmware/cancel', payload: {});
         return;
       }
+      if (!sameTarget())
+        throw StateError(
+          'Adapter selection changed. Firmware was not installed.',
+        );
       if (mounted)
         setState(
           () => message = 'Installing firmware. Keep the adapter connected…',
@@ -888,41 +986,43 @@ class _BlueBridgeScreenState extends State<BlueBridgeScreen>
     if (target == 'Diagnostics') pollDiagnostics();
   }
 
-  Future<int?> pickOutput(int current, {bool forController = false}) =>
-      showDialog<int>(
-        context: context,
-        builder: (ctx) => SimpleDialog(
-          title: Text(forController ? 'Controller output override' : 'USB output'),
-          children: [
-            if (forController)
-              ListTile(
-                contentPadding: const EdgeInsets.symmetric(horizontal: 24),
-                title: Text(outputLabel(0)),
-                selected: current == 0,
-                onTap: () => Navigator.pop(ctx, 0),
-              ),
-            for (final group in outputGroups.entries) ...[
-              Padding(
-                padding: const EdgeInsets.fromLTRB(24, 12, 24, 4),
-                child: Text(group.key, style: Theme.of(ctx).textTheme.labelLarge),
-              ),
-              for (final output in group.value.entries)
-                ListTile(
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 24),
-                  title: Text(output.value),
-                  subtitle: outputRequirement(output.key) == null
-                      ? null
-                      : Text(outputRequirement(output.key)!),
-                  selected: output.key == current,
-                  enabled: outputRequirement(output.key) == null,
-                  onTap: outputRequirement(output.key) == null
-                      ? () => Navigator.pop(ctx, output.key)
-                      : null,
-                ),
-            ],
-          ],
-        ),
-      );
+  Future<int?> pickOutput(
+    int current, {
+    bool forController = false,
+  }) => showDialog<int>(
+    context: context,
+    builder: (ctx) => SimpleDialog(
+      title: Text(forController ? 'Controller output override' : 'USB output'),
+      children: [
+        if (forController)
+          ListTile(
+            contentPadding: const EdgeInsets.symmetric(horizontal: 24),
+            title: Text(outputLabel(0)),
+            selected: current == 0,
+            onTap: () => Navigator.pop(ctx, 0),
+          ),
+        for (final group in outputGroups.entries) ...[
+          Padding(
+            padding: const EdgeInsets.fromLTRB(24, 12, 24, 4),
+            child: Text(group.key, style: Theme.of(ctx).textTheme.labelLarge),
+          ),
+          for (final output in group.value.entries)
+            ListTile(
+              contentPadding: const EdgeInsets.symmetric(horizontal: 24),
+              title: Text(output.value),
+              subtitle: outputRequirement(output.key) == null
+                  ? null
+                  : Text(outputRequirement(output.key)!),
+              selected: output.key == current,
+              enabled: outputRequirement(output.key) == null,
+              onTap: outputRequirement(output.key) == null
+                  ? () => Navigator.pop(ctx, output.key)
+                  : null,
+            ),
+        ],
+      ],
+    ),
+  );
 
   Future<void> chooseOutput(int current) async {
     final target = service;
@@ -955,9 +1055,8 @@ class _BlueBridgeScreenState extends State<BlueBridgeScreen>
     });
   }
 
-  Map<String, dynamic>? get selectedOutputController => controllers
-      .where((item) => item['index'] == controller)
-      .firstOrNull;
+  Map<String, dynamic>? get selectedOutputController =>
+      controllers.where((item) => item['index'] == controller).firstOrNull;
 
   Widget outputOverrideSetting() {
     final selected = selectedOutputController;
@@ -968,7 +1067,9 @@ class _BlueBridgeScreenState extends State<BlueBridgeScreen>
       padding: const EdgeInsets.symmetric(vertical: 6),
       child: DropdownButtonFormField<int>(
         initialValue: mode,
-        key: ValueKey('outputOverride:${selected['id']}:$mode:$overridePickerRevision'),
+        key: ValueKey(
+          'outputOverride:${selected['id']}:$mode:$overridePickerRevision',
+        ),
         isExpanded: true,
         decoration: const InputDecoration(
           labelText: 'Controller USB output override',
@@ -1027,15 +1128,19 @@ class _BlueBridgeScreenState extends State<BlueBridgeScreen>
     }
     await run(() async {
       final current = selectedOutputController;
-      if (service != target || service.adapter != adapter ||
-          current == null || current['index'] != index || current['id'] != id) {
-        throw StateError('Controller selection changed. Reopen its output override.');
+      if (service != target ||
+          service.adapter != adapter ||
+          current == null ||
+          current['index'] != index ||
+          current['id'] != id) {
+        throw StateError(
+          'Controller selection changed. Reopen its output override.',
+        );
       }
-      await target.api('controllers/output', payload: {
-        'index': index,
-        'id': id,
-        'mode': mode,
-      });
+      await target.api(
+        'controllers/output',
+        payload: {'index': index, 'id': id, 'mode': mode},
+      );
       await load();
     });
   }
@@ -1055,7 +1160,7 @@ class _BlueBridgeScreenState extends State<BlueBridgeScreen>
   }
 
   Widget adapterSettings() => card('Adapter Settings', [
-    if (status['multi_controller'] is bool)
+    if (feature('multi_controller_mode') && status['multi_controller'] is bool)
       SwitchListTile(
         contentPadding: EdgeInsets.zero,
         title: const Text('Two-controller mode'),
@@ -1075,7 +1180,14 @@ class _BlueBridgeScreenState extends State<BlueBridgeScreen>
                 await command('mode', {'multi_controller': v}, reset: true);
               },
       ),
-    if (!multi || dynamicOutput) outputSetting(),
+    if (feature('output_selection') && (!multi || dynamicOutput))
+      outputSetting(),
+    if (lite)
+      const ListTile(
+        contentPadding: EdgeInsets.zero,
+        title: Text('USB output'),
+        subtitle: Text('MiSTer'),
+      ),
   ]);
   Widget overview() => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1089,6 +1201,7 @@ class _BlueBridgeScreenState extends State<BlueBridgeScreen>
           Text(
             'Controller: ${status['controller'] ?? 'None'}\nProfile: ${status['profile'] ?? '-'}\nBattery: ${status['battery_supported'] == true ? '${status['battery_percent']}%' : 'Unavailable'}\nBluetooth: ${status['bt_ready'] == true ? 'Ready' : 'Not ready'} · USB: ${status['usb_ready'] == true ? 'Ready' : 'Not ready'}',
           ),
+          if (lite) const Text('USB output: MiSTer'),
           Wrap(
             spacing: 8,
             runSpacing: 4,
@@ -1125,12 +1238,13 @@ class _BlueBridgeScreenState extends State<BlueBridgeScreen>
         Icons.block,
         'Blocked Devices',
       ),
-      menuEntry(
-        'Adapter Settings',
-        'USB output and controller mode',
-        Icons.tune,
-        'Adapter Settings',
-      ),
+      if (feature('output_selection') || feature('multi_controller_mode'))
+        menuEntry(
+          'Adapter Settings',
+          'USB output and controller mode',
+          Icons.tune,
+          'Adapter Settings',
+        ),
       menuEntry(
         'Firmware & Backup',
         'Firmware updates, adapter name and configuration',
@@ -1161,7 +1275,8 @@ class _BlueBridgeScreenState extends State<BlueBridgeScreen>
     final selected = selectedDs4;
     final caps = bbMap(status['capabilities']);
     if (selected == null ||
-        (caps['touch_mouse'] != true && caps['ds4_lightbar'] != true &&
+        (caps['touch_mouse'] != true &&
+            caps['ds4_lightbar'] != true &&
             caps['ds4_right_click'] != true)) {
       return const SizedBox.shrink();
     }
@@ -1238,7 +1353,9 @@ class _BlueBridgeScreenState extends State<BlueBridgeScreen>
               children: [
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
-                  title: const Text('Right-click on the right half of the touchpad'),
+                  title: const Text(
+                    'Right-click on the right half of the touchpad',
+                  ),
                   value: enabled,
                   onChanged: (v) => update(() => enabled = v),
                 ),
@@ -1268,9 +1385,14 @@ class _BlueBridgeScreenState extends State<BlueBridgeScreen>
     if (value == null || !mounted) return;
     await run(() async {
       final current = selectedDs4;
-      if (service != target || service.adapter != adapter ||
-          current == null || current['index'] != index || current['id'] != id) {
-        throw StateError('Controller selection changed. Reopen DualShock 4 settings.');
+      if (service != target ||
+          service.adapter != adapter ||
+          current == null ||
+          current['index'] != index ||
+          current['id'] != id) {
+        throw StateError(
+          'Controller selection changed. Reopen DualShock 4 settings.',
+        );
       }
       await target.api('ds4-mouse', payload: {'right_click': value});
       await load();
@@ -1598,13 +1720,7 @@ class _BlueBridgeScreenState extends State<BlueBridgeScreen>
 
     if (profile.isNotEmpty) ...[
       Text(live ? 'Connected controller' : 'Stored controller · Offline'),
-      for (final edit in [
-        'Mapping',
-        'Analog',
-        if (!multi) 'Turbo',
-        if (!multi) 'Macros',
-        'Advanced',
-      ])
+      for (final edit in editorSections)
         ListTile(
           title: Text(edit),
           trailing: const Icon(Icons.chevron_right),
@@ -1705,12 +1821,13 @@ class _BlueBridgeScreenState extends State<BlueBridgeScreen>
                   {
                     for (var i = 0; i < 16 && i < labels.length; i++)
                       i: labels[i],
-                    if (!multi) ...{
+                    if (!multi && feature('macros'))
                       for (var i = 0; i < 4; i++) 16 + i: macroLabel(i),
+                    if (!multi && feature('turbo'))
                       (profile['turbo_control_mode'] == 2 ? 21 : 20):
                           'Turbo control',
-                    },
-                    if (multi &&
+                    if (!lite &&
+                        multi &&
                         ((profile['map'] as List?)?.elementAtOrNull(input)
                                     as num? ??
                                 0) >=
@@ -1756,7 +1873,7 @@ class _BlueBridgeScreenState extends State<BlueBridgeScreen>
           ),
         ),
     ],
-    if (editorSection == 'Analog') ...[
+    if (feature('profile_tuning') && editorSection == 'Analog') ...[
       for (final item in [
         ('Invert Left X', 'invert_x'),
         ('Invert Left Y', 'invert_y'),
@@ -1777,7 +1894,7 @@ class _BlueBridgeScreenState extends State<BlueBridgeScreen>
           bbMap(profileMeta['capabilities'])['right_trigger'] != false)
         slider('Trigger deadzone (%)', 'trigger_deadzone', 0, 50),
     ],
-    if (!multi && editorSection == 'Turbo') ...[
+    if (!multi && feature('turbo') && editorSection == 'Turbo') ...[
       toggle('Enable Turbo', 'turbo_enabled'),
       pick(
         'Control mode',
@@ -1822,7 +1939,7 @@ class _BlueBridgeScreenState extends State<BlueBridgeScreen>
         (v) => change('turbo_mask', v),
       ),
     ],
-    if (!multi && editorSection == 'Macros') ...[
+    if (!multi && feature('macros') && editorSection == 'Macros') ...[
       for (var i = 0; i < 4; i++) macroEditor(i),
     ],
     if (editorSection == 'Advanced' && !multi && status['output_mode'] == 1)
@@ -2080,6 +2197,10 @@ class _BlueBridgeScreenState extends State<BlueBridgeScreen>
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
       card('Adapter and Firmware', [
+        if (status['detected'] == true && !firmwareReady)
+          const Text(
+            'Update Companion Remote to v4.5.0 to install firmware with device verification.',
+          ),
         Text(
           '${status['adapter_name'] ?? 'MC BlueBridge adapter'}\nFirmware v${status['firmware'] ?? '?'} · Schema ${status['config_schema'] ?? '?'}',
         ),
@@ -2137,15 +2258,23 @@ class _BlueBridgeScreenState extends State<BlueBridgeScreen>
                 );
                 if (mounted) setState(() => release = result);
               }),
+              enabled: firmwareReady,
             ),
             action(
               'Download & Update',
               () => firmware(true),
               enabled:
+                  firmwareReady &&
+                  release['edition'] ==
+                      BlueBridgeCapabilities.edition(status) &&
                   release['available'] == true &&
                   release['update_available'] == true,
             ),
-            action('Choose UF2 & Update', () => firmware(false)),
+            action(
+              'Choose UF2 & Update',
+              () => firmware(false),
+              enabled: firmwareReady,
+            ),
           ],
         ),
       ]),
@@ -2329,6 +2458,46 @@ class _BlueBridgeScreenState extends State<BlueBridgeScreen>
     ];
   }
 
+  Widget deviceIndicator(Map<String, dynamic> current) {
+    final label = BlueBridgeCapabilities.label(current);
+    if (!connection.isConnected ||
+        connectionIssue != null ||
+        current['detected'] != true ||
+        label == null) {
+      return const SizedBox.shrink();
+    }
+    final colors = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+      child: Align(
+        alignment: AlignmentDirectional.centerStart,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          decoration: BoxDecoration(
+            color: colors.secondaryContainer,
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.memory, size: 18, color: colors.onSecondaryContainer),
+              const SizedBox(width: 8),
+              Flexible(
+                child: Text(
+                  label,
+                  style: TextStyle(
+                    color: colors.onSecondaryContainer,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return PopScope(
@@ -2369,6 +2538,10 @@ class _BlueBridgeScreenState extends State<BlueBridgeScreen>
                   ),
                 ],
               ),
+            ),
+            ValueListenableBuilder<Map<String, dynamic>>(
+              valueListenable: statusView,
+              builder: (context, current, child) => deviceIndicator(current),
             ),
             if (busy) const LinearProgressIndicator(),
             if (connectionIssue != null)
