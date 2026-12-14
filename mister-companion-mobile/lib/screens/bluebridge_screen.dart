@@ -73,7 +73,8 @@ class _BlueBridgeScreenState extends State<BlueBridgeScreen>
       profileIndex = 0,
       identityTarget = -1,
       rumbleStrength = 128,
-      overridePickerRevision = 0;
+      overridePickerRevision = 0,
+      modelPickerRevision = 0;
   final name = TextEditingController();
   static const outputGroups = {
     'MiSTer': {1: 'MiSTer'},
@@ -475,7 +476,8 @@ class _BlueBridgeScreenState extends State<BlueBridgeScreen>
         status = {};
         statusView.value = {};
         profile = {};
-        message = 'No BlueBridge adapters found. Connect an adapter to MiSTer and refresh.';
+        message =
+            'No BlueBridge adapters found. Connect an adapter to MiSTer and refresh.';
       });
       return;
     }
@@ -549,6 +551,8 @@ class _BlueBridgeScreenState extends State<BlueBridgeScreen>
         explicitlySelectedController = false;
         dirty = false;
         await load(reset: true);
+      } else {
+        await load();
       }
     }
   }, quiet: true);
@@ -741,8 +745,9 @@ class _BlueBridgeScreenState extends State<BlueBridgeScreen>
       final result = await service.api(route);
       final bytes = Uint8List.fromList(
         utf8.encode(
-          const JsonEncoder.withIndent('  ')
-              .convert(key.isEmpty ? result : result[key]),
+          const JsonEncoder.withIndent(
+            '  ',
+          ).convert(key.isEmpty ? result : result[key]),
         ),
       );
       await FilePicker.platform.saveFile(
@@ -774,7 +779,8 @@ class _BlueBridgeScreenState extends State<BlueBridgeScreen>
     if (!firmwareReady) {
       if (mounted)
         setState(
-          () => message = 'Connect an adapter and update Companion Remote to v4.5.0 before installing firmware.',
+          () => message =
+              'Connect an adapter and update Companion Remote to v${BlueBridgeCapabilities.updateDaemonMinimum(status)} before installing firmware.',
         );
       return;
     }
@@ -1057,6 +1063,111 @@ class _BlueBridgeScreenState extends State<BlueBridgeScreen>
 
   Map<String, dynamic>? get selectedOutputController =>
       controllers.where((item) => item['index'] == controller).firstOrNull;
+
+  bool get modelSelectionAvailable => BlueBridgeCapabilities.canChooseModel(
+    status,
+    selectedOutputController,
+    firmwareDaemonVersion,
+  );
+
+  Widget controllerModelSetting() {
+    final selected = selectedOutputController;
+    if (!modelSelectionAvailable || selected == null) {
+      return const SizedBox.shrink();
+    }
+    final model = (selected['model_override'] as num?)?.toInt() ?? 0;
+    final automatic = selected['automatic_kind'] == 32
+        ? 'Xbox Controller'
+        : 'Generic Gamepad';
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          DropdownButtonFormField<int>(
+            initialValue: model,
+            key: ValueKey(
+              'controllerModel:${selected['id']}:$model:$modelPickerRevision',
+            ),
+            isExpanded: true,
+            decoration: const InputDecoration(labelText: 'Controller Model'),
+            items: [
+              DropdownMenuItem(value: 0, child: Text('Automatic ($automatic)')),
+              const DropdownMenuItem(
+                value: 1,
+                child: Text('Brawler64 NSO Edition'),
+              ),
+            ],
+            onChanged: busy
+                ? null
+                : (value) async {
+                    if (value == null) return;
+                    await chooseControllerModel(selected, model: value);
+                    if (mounted) setState(() => modelPickerRevision++);
+                  },
+          ),
+          const SizedBox(height: 8),
+          const Text(
+            'Automatic keeps the default mapping. Select a preset to use a different controller layout. Saving a changed preset disconnects this controller. Turn it back on to apply the change.',
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> chooseControllerModel(
+    Map<String, dynamic> selected, {
+    required int model,
+  }) async {
+    final target = service;
+    final adapter = target.adapter;
+    final index = selected['index'];
+    final id = selected['id'];
+    final current = (selected['model_override'] as num?)?.toInt() ?? 0;
+    if (!mounted || current == model || !modelSelectionAvailable) return;
+    if (!await discard() || !mounted) return;
+    if (!await confirm(
+          'Save the selected controller preset? A connected controller will disconnect automatically. Turn it back on to apply the layout.',
+        ) ||
+        !mounted ||
+        service != target ||
+        target.adapter != adapter) {
+      return;
+    }
+    await run(() async {
+      final live = selectedOutputController;
+      if (service != target ||
+          service.adapter != adapter ||
+          live == null ||
+          live['index'] != index ||
+          live['id'] != id ||
+          !modelSelectionAvailable) {
+        throw StateError(
+          'Controller selection changed. Reopen its preset settings.',
+        );
+      }
+      final result = await target.api(
+        'controllers/model',
+        payload: {'index': index, 'id': id, 'model': model},
+      );
+      if (!mounted || service != target || target.adapter != adapter) return;
+      stopCapture();
+      // Keep the selected offline controller visible after the firmware disconnects it.
+      explicitlySelectedController = true;
+      dirty = false;
+      await load(reset: true);
+      if (!mounted || service != target || target.adapter != adapter) return;
+      final requested =
+          bbMap(result['settings'])['disconnect_requested'] == true;
+      final notice = requested
+          ? 'Controller preset saved. Disconnecting controller; turn it back on to apply the layout.'
+          : 'Controller preset saved. It will apply on the next controller connection.';
+      setState(() => message = notice);
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(notice)));
+    });
+  }
 
   Widget outputOverrideSetting() {
     final selected = selectedOutputController;
@@ -1680,6 +1791,7 @@ class _BlueBridgeScreenState extends State<BlueBridgeScreen>
         c['index'] as int:
             '${c['name']} · ${c['connected'] == true ? 'Connected' : 'Offline'}',
     }, selectController),
+    controllerModelSetting(),
     outputOverrideSetting(),
     if (profiles.isNotEmpty)
       pick(
@@ -2198,8 +2310,8 @@ class _BlueBridgeScreenState extends State<BlueBridgeScreen>
     children: [
       card('Adapter and Firmware', [
         if (status['detected'] == true && !firmwareReady)
-          const Text(
-            'Update Companion Remote to v4.5.0 to install firmware with device verification.',
+          Text(
+            'Update Companion Remote to v${BlueBridgeCapabilities.updateDaemonMinimum(status)} to install firmware with device verification.',
           ),
         Text(
           '${status['adapter_name'] ?? 'MC BlueBridge adapter'}\nFirmware v${status['firmware'] ?? '?'} · Schema ${status['config_schema'] ?? '?'}',

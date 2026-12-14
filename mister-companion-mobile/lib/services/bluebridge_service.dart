@@ -43,7 +43,35 @@ class BlueBridgeService {
         current['version'],
       )) {
         throw StateError(
-          'Connect a supported adapter and update Companion Remote to v4.5.0 before installing firmware.',
+          'Connect a supported adapter and update Companion Remote to v${BlueBridgeCapabilities.updateDaemonMinimum(bbMap(current['status']))} before installing firmware.',
+        );
+      }
+    }
+    if (route == 'controllers/model') {
+      if (payload == null ||
+          payload['index'] is! int ||
+          (payload['index'] as int) < 0 ||
+          (payload['index'] as int) > 7 ||
+          payload['id'] is! int ||
+          (payload['id'] as int) < 0 ||
+          (payload['id'] as int) > 4294967295 ||
+          payload['model'] is! int ||
+          !const [0, 1].contains(payload['model'])) {
+        throw ArgumentError('Invalid controller preset settings.');
+      }
+      final current = await api('status');
+      if (selectedAdapter != adapter ||
+          !connection.isConnected ||
+          host != connection.connectedHost) {
+        throw StateError('Connection or adapter selection changed.');
+      }
+      if (!BlueBridgeCapabilities.supports(
+            bbMap(current['status']),
+            'controller_model_override',
+          ) ||
+          !BlueBridgeCapabilities.atLeast(current['version'], '4.6.0')) {
+        throw StateError(
+          'Controller presets require firmware v2.1.1 and Companion Remote v4.6.0 or later.',
         );
       }
     }
@@ -56,7 +84,7 @@ class BlueBridgeService {
       query: q < 0 ? null : path.substring(q + 1),
     );
     final headers = {
-      'X-BlueBridge-Adapter': adapter,
+      'X-BlueBridge-Adapter': selectedAdapter,
       'Content-Type': bytes == null
           ? 'application/json'
           : 'application/octet-stream',

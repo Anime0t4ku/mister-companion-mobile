@@ -77,7 +77,21 @@ class BlueBridgeCapabilities {
   static bool canUpdate(Map<String, dynamic> status, Object? daemonVersion) =>
       status['detected'] == true &&
       edition(status) != null &&
-      atLeast(daemonVersion, '4.5.0');
+      atLeast(daemonVersion, updateDaemonMinimum(status));
+
+  static String updateDaemonMinimum(Map<String, dynamic> status) =>
+      isLite(status) ? '4.6.0' : '4.5.0';
+
+  static bool canChooseModel(
+    Map<String, dynamic> status,
+    Map<String, dynamic>? controller,
+    Object? daemonVersion,
+  ) =>
+      status['detected'] == true &&
+      edition(status) != null &&
+      supports(status, 'controller_model_override') &&
+      atLeast(daemonVersion, '4.6.0') &&
+      controller?['model_override_available'] == true;
 
   static List<String> editorSections(Map<String, dynamic> status) => [
     'Mapping',
