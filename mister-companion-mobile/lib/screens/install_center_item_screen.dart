@@ -107,6 +107,7 @@ class _InstallCenterItemScreenState extends State<InstallCenterItemScreen> {
       title: labels.title,
       runningLabel: labels.running,
       completedLabel: labels.completed,
+      promptRecipeReboot: widget.installCenterService.requiresRecipeReboot(widget.item),
       allowReconnectAfterDisconnect: widget.installCenterService.usesDownloader(
         widget.item,
       ),
@@ -174,6 +175,7 @@ class _InstallCenterItemScreenState extends State<InstallCenterItemScreen> {
       title: labels.title,
       runningLabel: labels.running,
       completedLabel: labels.completed,
+      promptRecipeReboot: widget.installCenterService.requiresRecipeReboot(widget.item, uninstall: true),
       allowReconnectAfterDisconnect: widget.installCenterService.usesDownloader(
         widget.item,
       ),
@@ -213,6 +215,7 @@ class _InstallCenterItemScreenState extends State<InstallCenterItemScreen> {
       title: '${labels.title} (Force)',
       runningLabel: labels.running,
       completedLabel: labels.completed,
+      promptRecipeReboot: widget.installCenterService.requiresRecipeReboot(widget.item, uninstall: true),
       taskRunner: (onLogLine) => widget.installCenterService.uninstall(
         widget.item,
         onLogLine,
@@ -364,6 +367,7 @@ Replace it with main=MiSTer_Physical-CD?''',
     required String runningLabel,
     required String completedLabel,
     required ScriptTaskRunner taskRunner,
+    bool promptRecipeReboot = false,
     bool allowReconnectAfterDisconnect = false,
     String reconnectingLabel = '',
     String reconnectedLabel = '',
@@ -391,7 +395,18 @@ Replace it with main=MiSTer_Physical-CD?''',
       if (!mounted) return;
       _changed = true;
       await _refreshStatus();
-      if (!success) _showMessage('$title finished with errors.');
+      if (!success) {
+        _showMessage('$title finished with errors.');
+      } else if (mounted && promptRecipeReboot && widget.connectionService.isConnected &&
+          await _confirm(title: 'Soft Reboot Required',
+            message: 'A soft reboot is required to apply the changes. Return MiSTer to the menu now?',
+            actionLabel: 'Soft Reboot')) {
+        try {
+          await widget.installCenterService.softReboot();
+        } catch (e) {
+          if (mounted) _showMessage('$e');
+        }
+      }
     } finally {
       if (mounted) setState(() => _isActionBusy = false);
     }
@@ -1072,8 +1087,7 @@ Replace it with main=MiSTer_Physical-CD?''',
     }
 
     if (item.type == 'wallpaper_pack') {
-      if (item.id == 'ranny_snice_wallpapers' ||
-          item.handler == 'ranny_snice_wallpapers') {
+      if (widget.installCenterService.hasWallpaperVariants(item)) {
         return [
           ScriptAction(
             label: (extra['ranny_169_label'] ?? 'Install 16:9 Wallpapers')
@@ -1474,12 +1488,13 @@ Replace it with main=MiSTer_Physical-CD?''',
               : () => _installOrUpdate(),
           primary: true,
         ),
-        ScriptAction(
-          label: 'Check for Updates',
-          onPressed: disabled || !installed
-              ? null
-              : () => _refreshStatus(checkLatest: true),
-        ),
+        if (item.handler != 'zaparoo_frontend')
+          ScriptAction(
+            label: 'Check for Updates',
+            onPressed: disabled || !installed
+                ? null
+                : () => _refreshStatus(checkLatest: true),
+          ),
       ];
       if (item.handler == 'mister_emby') {
         actions.add(

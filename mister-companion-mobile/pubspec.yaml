@@ -1,7 +1,7 @@
 name: mister_companion_mobile
 description: "MiSTer Companion Mobile"
 publish_to: 'none'
-version: 5.8.0+51
+version: 6.0.0+52
 
 environment:
   sdk: ^3.11.4
@@ -37,9 +37,12 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  assets:
+    - assets/install_center/catalog_full.json
 
 flutter_launcher_icons:
   android: true
   ios: true
+  remove_alpha_ios: true
   image_path: "assets/icon/app_icon.png"
   min_sdk_android: 21

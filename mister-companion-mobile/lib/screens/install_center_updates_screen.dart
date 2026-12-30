@@ -76,6 +76,27 @@ class _InstallCenterUpdatesScreenState
         _output.add(error.isEmpty ? 'Updates finished with errors.' : error);
       }
     });
+    if (result.success && !rebootAnnounced && mounted &&
+        items.any((item) => widget.service.requiresRecipeReboot(item))) {
+      final reboot = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Soft Reboot Required'),
+          content: const Text('A soft reboot is required to apply the changes. Return MiSTer to the menu now?'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Later')),
+            FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Soft Reboot')),
+          ],
+        ),
+      );
+      if (reboot == true && mounted) {
+        try {
+          await widget.service.softReboot();
+        } catch (e) {
+          _log('$e');
+        }
+      }
+    }
   }
 
   Future<bool> _migrateCifsBeforeUpdate(List<InstallCenterItem> items) async {

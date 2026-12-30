@@ -14,6 +14,8 @@ class WallpaperSourceDefinition {
   final String removeConfirmMessage;
   final String dbZipUrl;
   final String rawBaseUrl;
+  final List<String> variant43Tokens;
+  final String? variant;
 
   const WallpaperSourceDefinition({
     required this.key,
@@ -23,6 +25,8 @@ class WallpaperSourceDefinition {
     required this.removeConfirmMessage,
     required this.dbZipUrl,
     required this.rawBaseUrl,
+    this.variant43Tokens = const ['4x3', '4:3', '4-3'],
+    this.variant,
   });
 }
 
@@ -332,7 +336,7 @@ class WallpapersService {
       List<WallpaperItem> repoItems;
 
       if (source.key == 'ranny_all') {
-        final pair = await fetchRannyWallpapers();
+        final pair = await fetchRannyWallpapers(source: source);
         repoItems = [...pair.$1, ...pair.$2];
       } else {
         repoItems = await _fetchItemsForSource(source);
@@ -351,10 +355,10 @@ class WallpapersService {
         }
 
         final result = await connectionService.runCommand(
-          'rm "$wallpapersDir/$name"',
+          "rm -- '${'$wallpapersDir/$name'.replaceAll("'", "'\"'\"'")}' && printf MC_REMOVED",
         );
 
-        if (result.success) {
+        if (result.success && result.message.endsWith('MC_REMOVED')) {
           removed++;
           onLogLine('Removed $name');
         } else {
@@ -395,10 +399,10 @@ class WallpapersService {
     }
   }
 
-  Future<(List<WallpaperItem>, List<WallpaperItem>)> fetchRannyWallpapers() async {
+  Future<(List<WallpaperItem>, List<WallpaperItem>)> fetchRannyWallpapers({WallpaperSourceDefinition source = ranny169}) async {
     final files = await _fetchDbItems(
-      ranny169.dbZipUrl,
-      rawBase: ranny169.rawBaseUrl,
+      source.dbZipUrl,
+      rawBase: source.rawBaseUrl,
     );
 
     final wallpapers169 = <WallpaperItem>[];
@@ -407,9 +411,7 @@ class WallpapersService {
     for (final item in files) {
       final lowerName = item.name.toLowerCase();
 
-      if (lowerName.contains('4x3') ||
-          lowerName.contains('4:3') ||
-          lowerName.contains('4-3')) {
+      if (source.variant43Tokens.any((token) => lowerName.contains(token.toLowerCase()))) {
         wallpapers43.add(item);
       } else {
         wallpapers169.add(item);
@@ -422,13 +424,19 @@ class WallpapersService {
   Future<List<WallpaperItem>> _fetchItemsForSource(
     WallpaperSourceDefinition source,
   ) async {
-    switch (source.key) {
-      case 'ranny_169':
-        return (await fetchRannyWallpapers()).$1;
-      case 'ranny_43':
-        return (await fetchRannyWallpapers()).$2;
-      case 'ranny_all':
-        final pair = await fetchRannyWallpapers();
+    final variant = source.variant ?? switch (source.key) {
+      'ranny_169' => '169',
+      'ranny_43' => '43',
+      'ranny_all' => 'all',
+      _ => null,
+    };
+    switch (variant) {
+      case '169':
+        return (await fetchRannyWallpapers(source: source)).$1;
+      case '43':
+        return (await fetchRannyWallpapers(source: source)).$2;
+      case 'all':
+        final pair = await fetchRannyWallpapers(source: source);
         return [...pair.$1, ...pair.$2];
       default:
         return _fetchDbItems(source.dbZipUrl, rawBase: source.rawBaseUrl);

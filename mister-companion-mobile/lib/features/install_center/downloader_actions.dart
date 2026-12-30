@@ -6,7 +6,14 @@ class DownloaderDatabase {
   final String id;
   final String url;
 
-  const DownloaderDatabase(this.id, this.url);
+  final String? presenceUrl;
+  final String? filter;
+  final bool batch;
+  final List<String> markerPaths;
+  final bool requireAllMarkers;
+
+  const DownloaderDatabase(this.id, this.url, {this.presenceUrl, this.filter,
+    this.batch = true, this.markerPaths = const [], this.requireAllMarkers = false});
 }
 
 class DownloaderInstallState {
@@ -242,7 +249,8 @@ class DownloaderActions {
     String? filter,
   }) async {
     final locations = await _sectionLocations(database);
-    final filterLine = filter == null ? '' : 'filter = $filter\n';
+    final effectiveFilter = filter ?? database.filter;
+    final filterLine = effectiveFilter == null ? '' : 'filter = $effectiveFilter\n';
     final section = '[${database.id}]\ndb_url = ${database.url}\n$filterLine';
     final path = locations.isEmpty ? downloaderIni : locations.single;
     final current = await _readConfigurationFile(
@@ -263,7 +271,8 @@ class DownloaderActions {
       downloaderIni,
       allowMissing: true,
     );
-    final section = '[${database.id}]\ndb_url = ${database.url}\n';
+    final filter = database.filter;
+    final section = '[${database.id}]\ndb_url = ${database.url}\n${filter == null ? '' : 'filter = $filter\n'}';
     await _writeConfigurationFile(
       downloaderIni,
       _updateSection(current, database, section),
@@ -281,7 +290,8 @@ class DownloaderActions {
       path,
       allowMissing: locations.isEmpty,
     );
-    final filterLine = filter == null ? '' : 'filter = $filter\n';
+    final effectiveFilter = filter ?? database.filter;
+    final filterLine = effectiveFilter == null ? '' : 'filter = $effectiveFilter\n';
     final section = '[${database.id}]\ndb_url = ${database.url}\n$filterLine';
     await _writeConfigurationFile(
       path,

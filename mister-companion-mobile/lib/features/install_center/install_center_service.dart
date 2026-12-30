@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:archive/archive.dart';
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -21,6 +22,8 @@ import '../scripts/actions/update_all_actions.dart';
 import '../scripts/actions/zaparoo_actions.dart';
 import '../scripts/script_definitions.dart';
 import 'install_center_models.dart';
+import 'install_center_hub.dart';
+import 'install_center_recipes.dart';
 import 'downloader_actions.dart';
 import 'mister_quake_actions.dart';
 import 'dreamster_actions.dart';
@@ -28,10 +31,10 @@ import 'mister_duke3d_actions.dart';
 
 class InstallCenterService {
   static const String hubRawBaseUrl =
-      'https://raw.githubusercontent.com/Anime0t4ku/mister-companion-hub/main/';
+      'https://raw.githubusercontent.com/Anime0t4ku/mistercompanion-installcenter-hub/main/';
   static const String catalogUrl =
       '${hubRawBaseUrl}generated/catalog_full.json';
-  static const String _cacheKey = 'install_center_catalog_json_v1';
+  static const String _cacheKey = 'install_center_catalog_json_v2';
   static const String _romManifestPath =
       '/media/fat/Scripts/.config/mister_companion/install_center/installed_roms.json';
   static const String _romManifestDir =
@@ -59,7 +62,8 @@ class InstallCenterService {
   bool supportsItemUpdateCheck(InstallCenterItem item) {
     return item.type == 'script' &&
         (isSupportedScriptUpdateHandler(item.handler) ||
-            _downloaderDatabaseForHandler(item.handler) != null);
+            _downloaderDatabaseForItem(item) != null ||
+            (hubFileRecipe(item) && hubMap(hubBackend(item)['update'])['enabled'] == true));
   }
 
   static const String _megaVgmDriveRepo = 'dai-VGM/MegaVGMDrive';
@@ -106,6 +110,10 @@ class InstallCenterService {
   Future<InstallCenterStatus>? _batchPhysicalDiscSupplementalStatus;
   bool _lastDownloaderUninstallMissingDrives = false;
   final Map<String, List<String>> _downloaderMarkerCache = {};
+  late final InstallCenterRecipes _recipes = InstallCenterRecipes(connectionService);
+  InstallCenterCatalog? _catalog;
+  Future<InstallCenterCatalog>? _catalogLoad;
+
 
   bool takeDownloaderMissingDrivesError() {
     final value = _lastDownloaderUninstallMissingDrives;
@@ -187,300 +195,50 @@ class InstallCenterService {
   }
 
   Future<InstallCenterCatalog> loadCatalog({bool forceRefresh = false}) async {
-    final prefs = await SharedPreferences.getInstance();
-
-    if (!forceRefresh) {
-      final cached = prefs.getString(_cacheKey);
-      if (cached != null && cached.trim().isNotEmpty) {
-        try {
-          return _withRequiredMobileItems(
-            InstallCenterCatalog.fromJson(jsonDecode(cached)),
-          );
-        } catch (_) {}
-      }
-    }
-
+    if (!forceRefresh && _catalog != null) return _catalog!;
+    if (_catalogLoad != null) return _catalogLoad!;
+    final pending = _loadHubCatalog();
+    _catalogLoad = pending;
     try {
-      final response = await http
-          .get(
-            Uri.parse(catalogUrl),
-            headers: const {
-              'Accept': 'application/json,text/plain,*/*',
-              'User-Agent': 'MiSTerCompanionMobile/InstallCenter',
-            },
-          )
-          .timeout(const Duration(seconds: 15));
-
-      if (response.statusCode >= 200 && response.statusCode < 300) {
-        await prefs.setString(_cacheKey, response.body);
-        return _withRequiredMobileItems(
-          InstallCenterCatalog.fromJson(jsonDecode(response.body)),
-        );
-      }
-    } catch (_) {}
-
-    final cached = prefs.getString(_cacheKey);
-    if (cached != null && cached.trim().isNotEmpty) {
-      return _withRequiredMobileItems(
-        InstallCenterCatalog.fromJson(jsonDecode(cached)),
-      );
+      return _catalog = await pending;
+    } finally {
+      _catalogLoad = null;
     }
-
-    return _withRequiredMobileItems(
-      InstallCenterCatalog.fromJson(_fallbackCatalog),
-    );
   }
 
-  InstallCenterCatalog _withRequiredMobileItems(InstallCenterCatalog catalog) {
-    final categories = List<InstallCenterCategory>.from(catalog.categories);
-    if (!categories.any((category) => category.id == 'extras')) {
-      categories.add(
-        const InstallCenterCategory(
-          id: 'extras',
-          name: 'Extras',
-          description:
-              'MiSTer ARM ports, frontends, and additional tools that expand what your MiSTer setup can do.',
-          sortOrder: 30,
-          hideWhenEmpty: false,
-        ),
-      );
-      categories.sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
+  Future<InstallCenterCatalog> _loadHubCatalog() async {
+    final bundled = parseHubCatalog(
+      await rootBundle.loadString('assets/install_center/catalog_full.json'), null);
+    SharedPreferences? prefs;
+    try {
+      prefs = await SharedPreferences.getInstance();
+    } catch (_) {
+      // The bundled catalog must remain usable even if local preferences fail.
     }
-
-    final items = List<InstallCenterItem>.from(catalog.items);
-    if (!items.any(
-      (item) => item.id == 'mister_quake' || item.handler == 'mister_quake',
-    )) {
-      items.add(
-        InstallCenterItem.fromJson(const <String, dynamic>{
-          'id': 'mister_quake',
-          'category': 'extras',
-          'type': 'extra',
-          'handler': 'mister_quake',
-          'name': 'MiSTer Quake',
-          'author': 'neofreno',
-          'description':
-              'Installs the MiSTer Quake ARM port and lets you upload the required PAK files.',
-          'project_url': 'https://github.com/neofreno/Mister_Quake',
-        }),
-      );
-      items.sort(
-        (a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()),
-      );
+    // Try the remote hub once per service session, and when manually refreshed.
+    // Only validated schema-v2 documents may replace the last known good copy.
+    try {
+      final response = await http.get(Uri.parse(catalogUrl), headers: const {
+        'Accept': 'application/json',
+        'User-Agent': 'MiSTerCompanionMobile/InstallCenter',
+      }).timeout(const Duration(seconds: 8));
+      if (response.statusCode == 200) {
+        final catalog = parseHubCatalog(utf8.decode(response.bodyBytes), bundled);
+        try {
+          await prefs?.setString(_cacheKey, utf8.decode(response.bodyBytes));
+        } catch (_) {
+          // A valid online catalog is still usable if caching fails.
+        }
+        return catalog;
+      }
+    } catch (_) {}
+    final cached = prefs?.getString(_cacheKey);
+    if (cached != null) {
+      try {
+        return parseHubCatalog(cached, bundled);
+      } catch (_) {}
     }
-    if (!items.any((item) => item.handler == 'dreamster')) {
-      items.add(
-        InstallCenterItem.fromJson(const {
-          'id': 'dreamster',
-          'category': 'extras',
-          'type': 'extra',
-          'handler': 'dreamster',
-          'name': 'DreamSTer',
-          'author': 'skmp',
-          'description':
-              'DreamSTer is an emulation core that uses partial FPGA output to run Dreamcast software on MiSTer. It is currently in pre-release.',
-          'project_url': 'https://github.com/skmp/DreamSTer',
-        }),
-      );
-    }
-    if (!items.any((item) => item.handler == 'mister_duke3d')) {
-      items.add(
-        InstallCenterItem.fromJson(const {
-          'id': 'mister_duke3d',
-          'category': 'extras',
-          'type': 'extra',
-          'handler': 'mister_duke3d',
-          'name': 'MiSTer Duke3D',
-          'author': 'neofreno',
-          'description':
-              'MiSTer Duke3D installs the Duke Nukem 3D port for MiSTer. Provide your own DUKE3D.GRP game data file.',
-          'project_url': 'https://github.com/neofreno/Mister_Duke3d',
-        }),
-      );
-    }
-    if (!items.any((item) => item.handler == 'physical_disc_cores')) {
-      items.add(
-        InstallCenterItem.fromJson(const {
-          'id': 'physical_disc_cores',
-          'category': 'cores',
-          'type': 'core',
-          'handler': 'physical_disc_cores',
-          'name': 'Physical Disc Cores',
-          'author': 'Anime0t4ku',
-          'description':
-              'Adds physical CD support to selected MiSTer cores using compatible external USB CD/DVD drives. Compatibility and performance may vary depending on the drive.',
-        }),
-      );
-    }
-    if (!items.any((item) => item.handler == 'mister_emby')) {
-      items.add(
-        InstallCenterItem.fromJson(const {
-          'id': 'mister_emby',
-          'category': 'extras',
-          'type': 'extra',
-          'handler': 'mister_emby',
-          'name': 'MiSTerEmby',
-          'author': 'freemchr',
-          'visibility': 'public',
-          'description':
-              'Browse movies, TV, music and music videos from an Emby server on MiSTer, including CRT playback. The server handles transcoding. Use Add / Edit Server Address after installing, then enter the on-screen PIN at emby.media/pin.',
-          'project_url': 'https://github.com/freemchr/MiSTerEmby',
-          'resolved_thumbnail': 'assets/thumbnails/extras/mister_emby.png',
-        }),
-      );
-    }
-    if (!items.any((item) => item.handler == 'misterfin')) {
-      items.add(
-        InstallCenterItem.fromJson(const {
-          'id': 'misterfin',
-          'category': 'scripts',
-          'type': 'script',
-          'handler': 'misterfin',
-          'name': 'MiSTerFin',
-          'author': 'MiSTerFin project',
-          'description':
-              'MiSTerFin is a Jellyfin media client for MiSTer. It runs as ARM software from the Scripts menu on the standard menu core, uses the regular MiSTer framebuffer, and plays server-transcoded media through its bundled mplayer-arm.',
-        }),
-      );
-    }
-    if (!items.any((item) => item.handler == 'mister_monitor')) {
-      items.add(
-        InstallCenterItem.fromJson(const {
-          'id': 'mister_monitor',
-          'category': 'scripts',
-          'type': 'script',
-          'handler': 'mister_monitor',
-          'name': 'MiSTer Monitor',
-          'author': 'chipster6502',
-          'description':
-              'Displays real-time game artwork, game information, system statistics, storage status, and network details from MiSTer on supported ESP32-based screens. The display firmware is installed separately for the supported hardware.',
-          'project_url': 'https://github.com/chipster6502/MiSTer_monitor',
-        }),
-      );
-    }
-    if (!items.any((item) => item.handler == 'user_profiles')) {
-      items.add(
-        InstallCenterItem.fromJson(const {
-          'id': 'user_profiles',
-          'category': 'scripts',
-          'type': 'script',
-          'handler': 'user_profiles',
-          'name': 'User Profiles',
-          'author': 'BertSVG',
-          'description': 'Adds user profiles to the MiSTer FPGA Project.',
-        }),
-      );
-    }
-    if (!items.any((item) => item.handler == 'solarus')) {
-      items.add(
-        InstallCenterItem.fromJson(const {
-          'id': 'solarus',
-          'category': 'extras',
-          'type': 'extra',
-          'handler': 'solarus',
-          'name': 'Solarus',
-          'author': 'Solarus Team',
-          'description':
-              'A port of the Solarus 2D action-RPG engine to MiSTer FPGA, supporting Zelda-like games such as The Legend of Zelda: Mystery of Solarus DX, Ocean\'s Heart, Yarntown, and many more.',
-        }),
-      );
-    }
-    if (!items.any((item) => item.handler == 'collection_launcher')) {
-      items.add(
-        InstallCenterItem.fromJson(const {
-          'id': 'collection_launcher',
-          'category': 'scripts',
-          'type': 'script',
-          'handler': 'collection_launcher',
-          'name': 'Collection Launcher',
-          'author': 'Anime0t4ku',
-          'description': 'Launch a GUI for user defined Game Collections.',
-        }),
-      );
-    }
-    if (!items.any((item) => item.handler == 'mister_hifi')) {
-      items.add(
-        InstallCenterItem.fromJson(const {
-          'id': 'mister_hifi',
-          'category': 'scripts',
-          'type': 'script',
-          'handler': 'mister_hifi',
-          'name': 'MiSTer Hi-Fi',
-          'author': 'Anime0t4ku',
-          'description':
-              'A Music Player with lossless audio formats support for MiSTer FPGA.',
-        }),
-      );
-    }
-    if (!items.any((item) => item.handler == 'disc_tools')) {
-      items.add(
-        InstallCenterItem.fromJson(const {
-          'id': 'disc_tools',
-          'category': 'scripts',
-          'type': 'script',
-          'handler': 'disc_tools',
-          'name': 'Disc Tools',
-          'author': 'Anime0t4ku',
-          'description': 'Rip and burn optical discs directly on MiSTer FPGA.',
-          'project_url': 'https://github.com/Anime0t4ku/MiSTer-Disc-Tools',
-        }),
-      );
-    }
-    if (!items.any((item) => item.handler == 'mister_dvd')) {
-      items.add(
-        InstallCenterItem.fromJson(const {
-          'id': 'mister_dvd',
-          'category': 'extras',
-          'type': 'extra',
-          'handler': 'mister_dvd',
-          'name': 'MiSTer DVD',
-          'author': 'owenb321',
-          'description': 'An FPGA DVD-Video core based on MPEG2FPGA.',
-          'project_url': 'https://github.com/owenb321/MiSTer_DVD',
-          'thumbnail': 'assets/thumbnails/extras/mister_dvd.png',
-        }),
-      );
-    }
-    if (!items.any((item) => item.handler == 'misterzine_frontend')) {
-      items.add(
-        InstallCenterItem.fromJson(const {
-          'id': 'misterzine_frontend',
-          'category': 'extras',
-          'type': 'extra',
-          'handler': 'misterzine_frontend',
-          'name': 'MiSTerZine Frontend',
-          'author': 'Matija Erceg',
-          'description':
-              'Browse MiSTer cores and arcade releases directly on your MiSTer, with release tracking, screenshots, installed/update status, and game launching.',
-          'project_url': 'https://github.com/matijaerceg/misterzine-on-device',
-          'thumbnail': 'assets/thumbnails/extras/misterzine_frontend.png',
-        }),
-      );
-    }
-    if (!items.any((item) => item.handler == 'dvd_player')) {
-      items.add(
-        InstallCenterItem.fromJson(const {
-          'id': 'dvd_player',
-          'category': 'extras',
-          'type': 'extra',
-          'handler': 'dvd_player',
-          'name': 'DVD-Player',
-          'author': 'joedaniels198512-gif',
-          'description':
-              'A hybrid DVD-Video core combining an FPGA companion core with ARM-side DVD playback and navigation.',
-          'project_url': 'https://github.com/joedaniels198512-gif/dvd-core',
-          'thumbnail': 'assets/thumbnails/extras/dvd_player.png',
-        }),
-      );
-    }
-    items.sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
-
-    return InstallCenterCatalog(
-      catalogVersion: catalog.catalogVersion,
-      updated: catalog.updated,
-      categories: categories,
-      items: items,
-    );
+    return bundled;
   }
 
   String resolveThumbnailUrl(
@@ -519,12 +277,18 @@ class InstallCenterService {
 
     final markerResults = await Future.wait<MapEntry<String, List<String>>>(
       unique.map((database) async {
-        final cached = _downloaderMarkerCache[database.id];
+        if (database.markerPaths.isNotEmpty) {
+          return MapEntry(database.id, database.markerPaths.map((p) =>
+              p.substring('/media/fat/'.length)).toList());
+        }
+        final url = database.presenceUrl ?? database.url;
+        final cacheKey = '${database.id}:$url';
+        final cached = _downloaderMarkerCache[cacheKey];
         if (cached != null) return MapEntry(database.id, cached);
         try {
-          final data = await _downloadBytes(database.url);
+          final data = await _downloadBytes(url);
           List<int> jsonBytes = data;
-          if (database.url.toLowerCase().endsWith('.zip')) {
+          if (url.toLowerCase().endsWith('.zip')) {
             final archive = ZipDecoder().decodeBytes(data);
             final jsonFile = archive.files.firstWhere(
               (file) =>
@@ -564,6 +328,7 @@ class InstallCenterService {
             if (path.startsWith('media/fat/'))
               path = path.substring('media/fat/'.length);
             if (path.isEmpty || !seen.add(path)) continue;
+            try { hubRelative(path); } catch (_) { continue; }
             final name = path.split('/').last.toLowerCase();
             if (const {
               'readme',
@@ -590,7 +355,9 @@ class InstallCenterService {
                   .replaceFirst(RegExp(r'^/+'), '');
               if (path.startsWith('media/fat/'))
                 path = path.substring('media/fat/'.length);
-              if (path.isNotEmpty && seen.add(path)) cleaned.add(path);
+              if (path.isNotEmpty && seen.add(path)) {
+                try { cleaned.add(hubRelative(path)); } catch (_) {}
+              }
             }
           }
           cleaned.sort((a, b) {
@@ -602,7 +369,7 @@ class InstallCenterService {
                 : a.toLowerCase().compareTo(b.toLowerCase());
           });
           final selected = cleaned.take(3).toList();
-          _downloaderMarkerCache[database.id] = selected;
+          _downloaderMarkerCache[cacheKey] = selected;
           return MapEntry(database.id, selected);
         } catch (_) {
           return MapEntry(database.id, const <String>[]);
@@ -621,7 +388,7 @@ class InstallCenterService {
       if (paths.isEmpty) continue;
       final tests = paths
           .map((path) => '[ -e ${q('/media/fat/$path')} ]')
-          .join(' || ');
+          .join(database.requireAllMarkers ? ' && ' : ' || ');
       final index = indexed.length;
       indexed.add(database.id);
       commands.add(
@@ -666,18 +433,16 @@ class InstallCenterService {
               _checkPhysicalDiscSupplementalStatus();
         }
         final candidates = items
-            .map((item) => _downloaderDatabaseForHandler(item.handler))
+            .map((item) => _downloaderDatabaseForItem(item))
             .whereType<DownloaderDatabase>()
             .toSet()
             .toList();
-        if (items.any(
-          (item) =>
-              item.handler == 'zaparoo_frontend' || item.handler == 'zaparoo',
-        )) {
-          candidates.add(DownloaderActions.zaparoo);
+        for (final item in items.where((i) => i.handler == 'zaparoo')) {
+          final database = _hubDatabase(item);
+          if (database != null) candidates.add(database);
         }
 
-        final uniqueCandidates = candidates.toSet().toList();
+        final uniqueCandidates = {for (final db in candidates) db.id: db}.values.toList();
         if (uniqueCandidates.isNotEmpty) {
           try {
             _batchDownloaderConfigurations = await _downloaderActions
@@ -747,27 +512,45 @@ class InstallCenterService {
       return const InstallCenterStatus.needsConnection();
     }
 
+    if (hubFileRecipe(item)) {
+      try {
+        return await _recipes.status(item, checkLatest: checkLatest);
+      } catch (e) {
+        return InstallCenterStatus(kind: InstallCenterStatusKind.unknown,
+            installed: false, updateAvailable: false, installEnabled: false,
+            uninstallEnabled: false, statusText: 'Unable to check installation', latestError: '$e');
+      }
+    }
     if (item.type == 'script' &&
-        _downloaderDatabaseForHandler(item.handler) == null) {
-      return _checkScriptStatus(item.handler, checkLatest: checkLatest);
+        _downloaderDatabaseForItem(item) == null) {
+      return _checkScriptStatus(item.handler, checkLatest: checkLatest,
+          database: _hubDatabase(item));
     }
 
     if (item.type == 'wallpaper_pack') {
-      return _checkWallpaperStatus(
-        item.handler == 'wallpaper_pack' ? item.id : item.handler,
-      );
+      return _checkWallpaperStatus(item);
     }
 
     if (item.type == 'rom') {
       return _checkRomStatus(item);
     }
 
-    return _checkExtraStatus(item.handler, checkLatest: checkLatest);
+    if (hubGeneric(item)) {
+      try {
+        return await _checkExtraStatus(item, checkLatest: checkLatest);
+      } catch (e) {
+        return InstallCenterStatus(kind: InstallCenterStatusKind.unknown,
+            installed: false, updateAvailable: false, installEnabled: false,
+            uninstallEnabled: false, statusText: 'Unable to check installation', latestError: '$e');
+      }
+    }
+    return _checkExtraStatus(item, checkLatest: checkLatest);
   }
 
   Future<InstallCenterStatus> _checkScriptStatus(
     String handler, {
     required bool checkLatest,
+    DownloaderDatabase? database,
   }) async {
     ScriptDefinition? definition;
     for (final candidate in scriptDefinitions) {
@@ -880,7 +663,7 @@ class InstallCenterService {
     if (installed && checkLatest && handler != 'cifs_mount') {
       try {
         final updateStatus = handler == 'zaparoo'
-            ? await _checkDownloaderScriptUpdate(DownloaderActions.zaparoo)
+            ? await _checkDownloaderScriptUpdate(database ?? DownloaderActions.zaparoo)
             : await _checkSupportedScriptUpdate(handler);
         if (updateStatus != null) {
           installedVersion = updateStatus.installedVersion;
@@ -1103,18 +886,13 @@ class InstallCenterService {
         .toList();
   }
 
-  Future<InstallCenterStatus> _checkWallpaperStatus(String handler) async {
-    final resolvedHandler = handler == 'wallpaper_pack' ? '' : handler;
-    final effectiveHandler = resolvedHandler.isEmpty
-        ? handler
-        : resolvedHandler;
-
-    if (effectiveHandler == 'ranny_snice_wallpapers') {
+  Future<InstallCenterStatus> _checkWallpaperStatus(InstallCenterItem item) async {
+    if (hasWallpaperVariants(item)) {
       final state169 = await wallpapersService.getSourceState(
-        WallpapersService.ranny169,
+        wallpaperSourceForItem(item, variant: '169')!,
       );
       final state43 = await wallpapersService.getSourceState(
-        WallpapersService.ranny43,
+        wallpaperSourceForItem(item, variant: '43')!,
       );
       final installed = state169.hasInstalled || state43.hasInstalled;
       final missing =
@@ -1148,7 +926,7 @@ class InstallCenterService {
       );
     }
 
-    final source = _wallpaperSourceForHandler(effectiveHandler);
+    final source = wallpaperSourceForItem(item);
     if (source == null) {
       return const InstallCenterStatus.unsupported();
     }
@@ -1178,12 +956,13 @@ class InstallCenterService {
   }
 
   Future<InstallCenterStatus> _checkExtraStatus(
-    String handler, {
+    InstallCenterItem item, {
     required bool checkLatest,
   }) async {
-    final database = _downloaderDatabaseForHandler(handler);
+    final handler = item.handler;
+    final database = _downloaderDatabaseForItem(item);
     if (database == null)
-      return _checkExtraStatusLegacy(handler, checkLatest: checkLatest);
+      return _checkExtraStatusLegacy(handler, checkLatest: checkLatest, database: _hubDatabase(item));
 
     final configuration = _batchDownloaderConfigurations?[database.id];
     if (configuration?.duplicate == true) {
@@ -1209,6 +988,14 @@ class InstallCenterService {
     }
 
     final effectiveConfigured = configured;
+    if (hubGeneric(item) && (downloaderState?.recognized != true ||
+        (_batchStatusRefreshActive && configuration == null))) {
+      return const InstallCenterStatus(
+        kind: InstallCenterStatusKind.unknown, installed: false,
+        updateAvailable: false, installEnabled: false, uninstallEnabled: false,
+        statusText: 'Unable to check installation',
+      );
+    }
 
     final InstallCenterStatus base;
     if (handler == 'physical_disc_cores') {
@@ -1220,7 +1007,7 @@ class InstallCenterService {
       } else {
         base = await _checkPhysicalDiscBaseStatus();
       }
-    } else if (effectiveConfigured || _batchStatusRefreshActive) {
+    } else if (effectiveConfigured || _batchStatusRefreshActive || hubGeneric(item)) {
       base = const InstallCenterStatus(
         kind: InstallCenterStatusKind.notInstalled,
         installed: false,
@@ -1248,7 +1035,10 @@ class InstallCenterService {
             (_batchStatusRefreshActive
                 ? false
                 : await _downloaderActions.checkForUpdate(database, null)));
-    final update = downloaderUpdate || legacyPhysicalIni;
+    final recipeIni = installed && !manualInstall && hubIniRules(item).isNotEmpty
+        ? await _recipes.iniState(item) : (false, false);
+    final missingRecipeIni = recipeIni.$1 && !recipeIni.$2;
+    final update = downloaderUpdate || legacyPhysicalIni || recipeIni.$2;
     final missingPhysicalIni =
         !manualInstall &&
         handler == 'physical_disc_cores' &&
@@ -1265,7 +1055,7 @@ class InstallCenterService {
     final preservePartial =
         downloaderState?.recognized != true &&
         base.kind == InstallCenterStatusKind.partial;
-    final visibleUpdate = missingManagedIni ? false : update;
+    final visibleUpdate = missingManagedIni || missingRecipeIni ? false : update;
     final kind = visibleUpdate
         ? InstallCenterStatusKind.updateAvailable
         : preservePartial
@@ -1275,7 +1065,7 @@ class InstallCenterService {
         : InstallCenterStatusKind.notInstalled;
     final installLabel = manualInstall
         ? 'Migrate / Update'
-        : (missingPhysicalIni || missingManagedIni)
+        : (missingPhysicalIni || missingManagedIni || missingRecipeIni)
         ? 'Add INI Entry'
         : visibleUpdate
         ? 'Update'
@@ -1317,11 +1107,12 @@ class InstallCenterService {
           update ||
           missingPhysicalIni ||
           missingManagedIni ||
+          missingRecipeIni ||
           preservePartial,
       uninstallEnabled: !manualInstall && installed,
       statusText: manualInstall
           ? 'Manual install found'
-          : (missingPhysicalIni || missingManagedIni)
+          : (missingPhysicalIni || missingManagedIni || missingRecipeIni)
           ? 'MiSTer.ini entry missing'
           : visibleUpdate
           ? 'Update available'
@@ -1335,6 +1126,7 @@ class InstallCenterService {
         ...extraValues,
         'configured': effectiveConfigured,
         'manual_install': manualInstall,
+        'repair_action': missingRecipeIni,
         'install_label': installLabel,
       },
     );
@@ -1343,6 +1135,7 @@ class InstallCenterService {
   Future<InstallCenterStatus> _checkExtraStatusLegacy(
     String handler, {
     required bool checkLatest,
+    DownloaderDatabase? database,
   }) async {
     try {
       if (handler == '3s_arm') {
@@ -1374,9 +1167,7 @@ class InstallCenterService {
         'sonic_mania_mister' => await _desktopExtrasActions.getSonicManiaStatus(
           checkLatest: checkLatest,
         ),
-        'zaparoo_frontend' => await _checkZaparooFrontendStatus(
-          checkLatest: checkLatest,
-        ),
+        'zaparoo_frontend' => await _checkZaparooFrontendStatus(),
         'retroachievement_cores' =>
           await _desktopExtrasActions.getRaCoresStatus(checkLatest: false),
         'mister_quake' => await _checkMisterQuakeStatus(
@@ -1433,51 +1224,33 @@ class InstallCenterService {
     }
   }
 
-  Future<DesktopExtraStatusResult> _checkZaparooFrontendStatus({
-    required bool checkLatest,
-  }) async {
+  // Frontend shares the main Zaparoo database. Its files are updated by the
+  // main Zaparoo entry; its own install action only installs/enables it.
+  Future<DesktopExtraStatusResult> _checkZaparooFrontendStatus() async {
     final base = await _desktopExtrasActions.getZaparooFrontendStatus(
       checkLatest: false,
     );
-    var updateAvailable = false;
-    var latestError = '';
-    if (base.installed && checkLatest) {
-      try {
-        updateAvailable =
-            _batchDownloaderUpdates?[DownloaderActions.zaparoo.id] ??
-            await _downloaderActions.checkForUpdate(
-              DownloaderActions.zaparoo,
-              null,
-            );
-      } catch (e) {
-        latestError = e.toString();
-      }
-    }
-    final enabled = base.configured;
+    final enabled = base.installed && base.configured;
     return DesktopExtraStatusResult(
       installed: base.installed,
       installedVersion: '',
       latestVersion: '',
-      latestError: latestError,
-      updateAvailable: updateAvailable,
+      latestError: '',
+      updateAvailable: false,
       configured: enabled,
       dataFilePresent: false,
       statusText: !base.installed
           ? 'Not installed'
           : !enabled
           ? 'Installed but disabled'
-          : updateAvailable
-          ? 'Update available'
           : 'Installed and enabled',
       installLabel: !base.installed
           ? 'Install'
           : !enabled
           ? 'Enable'
-          : updateAvailable
-          ? 'Update'
           : 'Installed',
-      installEnabled: !base.installed || !enabled || updateAvailable,
-      checkUpdatesEnabled: base.installed,
+      installEnabled: !base.installed || !enabled,
+      checkUpdatesEnabled: false,
       uploadEnabled: false,
       editConfigEnabled: false,
       uninstallEnabled: false,
@@ -1494,41 +1267,50 @@ class InstallCenterService {
     log('MiSTerEmby files and server configuration removed.');
   }
 
-  DownloaderDatabase? _downloaderDatabaseForHandler(String handler) =>
-      switch (handler) {
-        '3s_arm' || '3sx_mister' => DownloaderActions.threeSArm,
-        'dreamster' => DownloaderActions.dreamster,
-        'mister_duke3d' => DownloaderActions.duke3d,
-        'megavgmdrive' => DownloaderActions.megaVgmDrive,
-        'mister_quake' => DownloaderActions.misterQuake,
-        'mms2_gb_core' => DownloaderActions.mms2Gb,
-        'paprium_megadrive' => DownloaderActions.paprium,
-        'sonic_mania_mister' => DownloaderActions.sonicMania,
-        'physical_disc_cores' => DownloaderActions.physicalDisc,
-        'retroachievement_cores' => DownloaderActions.retroAchievements,
-        'mister_emby' => DownloaderActions.misterEmby,
-        'misterfin' => DownloaderActions.misterFin,
-        'mister_monitor' => DownloaderActions.misterMonitor,
-        'user_profiles' => DownloaderActions.userProfiles,
-        'solarus' => DownloaderActions.solarus,
-        'collection_launcher' => DownloaderActions.collectionLauncher,
-        'mister_hifi' => DownloaderActions.misterHiFi,
-        'disc_tools' => DownloaderActions.discTools,
-        'mister_dvd' => DownloaderActions.misterDvd,
-        'dvd_player' => DownloaderActions.dvdPlayer,
-        'misterzine_frontend' => DownloaderActions.misterzineFrontend,
-        _ => null,
-      };
+  DownloaderDatabase? _hubDatabase(InstallCenterItem item) {
+    final backend = hubBackend(item);
+    if (backend['database'] == null) return null;
+    final db = hubMap(backend['database']);
+    final detection = hubMap(backend['detection']);
+    return DownloaderDatabase(
+      hubString(db['id']), hubUrl(db['url']),
+      presenceUrl: hubUrl(db['presence_url']),
+      filter: db['filter'] as String?,
+      batch: db['batch'] == true,
+      markerPaths: detection['marker_selection'] == 'explicit'
+          ? hubList(detection['paths']).map(hubTarget).toList() : const [],
+      requireAllMarkers: detection['match'] == 'all',
+    );
+  }
 
-  DownloaderDatabase? _updateDatabaseForHandler(String handler) =>
-      handler == 'zaparoo' || handler == 'zaparoo_frontend'
-      ? DownloaderActions.zaparoo
-      : handler == 'mister_monitor'
-      ? null
-      : _downloaderDatabaseForHandler(handler);
+  DownloaderDatabase? _downloaderDatabaseForItem(InstallCenterItem item) =>
+      const {'zaparoo', 'zaparoo_frontend'}.contains(item.handler)
+          ? null : _hubDatabase(item);
+
+  DownloaderDatabase? _updateDatabaseForItem(InstallCenterItem item) {
+    final db = _hubDatabase(item);
+    // INI-bearing new recipes must complete their own transaction.
+    return db != null && db.batch && hubIniRules(item).isEmpty ? db : null;
+  }
+
+  bool requiresRecipeReboot(InstallCenterItem item, {bool uninstall = false}) {
+    if (!hubGeneric(item)) return false;
+    final backend = hubBackend(item);
+    final result = backend['result'];
+    return (result is Map && result[uninstall ? 'uninstall' : 'install'] == 'soft_reboot') ||
+        hubIniRules(item).any((rule) => rule['reboot'] == true);
+  }
+
+  Future<void> softReboot() async {
+    final result = await connectionService.runCommand(
+        'echo "load_core /media/fat/menu.rbf" > /dev/MiSTer_cmd && printf MC_MENU');
+    if (!result.success || !result.message.endsWith('MC_MENU')) {
+      throw StateError('Unable to return MiSTer to the menu.');
+    }
+  }
 
   bool usesDownloader(InstallCenterItem item) =>
-      _updateDatabaseForHandler(item.handler) != null;
+      _hubDatabase(item) != null && item.handler != 'mister_monitor';
 
   Future<StreamedCommandResult> updateItems(
     List<InstallCenterItem> items,
@@ -1537,7 +1319,10 @@ class InstallCenterService {
     final regularItems = <InstallCenterItem>[];
     final downloaderItems = <(InstallCenterItem, DownloaderDatabase)>[];
     for (final item in items) {
-      final database = _updateDatabaseForHandler(item.handler);
+      // Only an explicit Install/Enable action may modify the frontend INI.
+      // Ignore even a stale update-list entry for this shared database alias.
+      if (item.handler == 'zaparoo_frontend') continue;
+      final database = _updateDatabaseForItem(item);
       if (database == null) {
         regularItems.add(item);
       } else {
@@ -1681,9 +1466,6 @@ class InstallCenterService {
         break;
       case 'retroachievement_cores':
         await _desktopExtrasActions.ensureRaCoresConfig(log);
-        break;
-      case 'zaparoo_frontend':
-        await _desktopExtrasActions.enableZaparooFrontend(log);
         break;
     }
   }
@@ -1981,6 +1763,78 @@ class InstallCenterService {
     return _successResult();
   }
 
+  Future<StreamedCommandResult> _installRecipeDatabase(
+    InstallCenterItem item, DownloaderDatabase database, void Function(String) log,
+  ) async {
+    DownloaderConfigurationSnapshot? snapshot;
+    RecipeTransaction? transaction;
+    try {
+      final rules = hubIniRules(item);
+      final before = await checkStatus(item);
+      final operation = before.extra['repair_action'] == true
+          ? 'repair' : before.installed ? 'update' : 'install';
+      if (rules.isNotEmpty) transaction = await _recipes.transaction(item, log);
+      if (operation == 'repair') {
+        await transaction!.apply('repair');
+        await transaction.commit();
+        return _successResult();
+      }
+      snapshot = await _downloaderActions.prepare(database);
+      await transaction?.apply(operation, phase: 'before_install');
+      final result = await _downloaderActions.runOnlyPrepared(database, log);
+      if (!result.success) {
+        await transaction?.rollback();
+        await _downloaderActions.restore(snapshot);
+        return result;
+      }
+      if (transaction != null) {
+        await transaction.apply(operation, phase: 'after_install');
+        await transaction.commit();
+      }
+      return result;
+    } catch (error) {
+      await transaction?.rollback();
+      if (snapshot != null) {
+        try { await _downloaderActions.restore(snapshot); } catch (_) {}
+      }
+      return StreamedCommandResult(success: false, output: '', error: '$error');
+    }
+  }
+
+  Future<StreamedCommandResult> _uninstallRecipeDatabase(
+    InstallCenterItem item, DownloaderDatabase database, void Function(String) log,
+    {required bool force}
+  ) async {
+    _lastDownloaderUninstallMissingDrives = false;
+    DownloaderConfigurationSnapshot? snapshot;
+    RecipeTransaction? transaction;
+    try {
+      if (!await _downloaderActions.isConfigured(database)) {
+        throw StateError('No registered installation found.');
+      }
+      if (hubIniRules(item).isNotEmpty) transaction = await _recipes.transaction(item, log);
+      snapshot = await _downloaderActions.prepare(database);
+      final result = await _downloaderActions.uninstall(database, log, force: force);
+      _lastDownloaderUninstallMissingDrives = result.error.startsWith('MISSING_DRIVES:');
+      if (!result.success) {
+        await _downloaderActions.restore(snapshot);
+        return result;
+      }
+      await _downloaderActions.removeSection(database);
+      if (transaction != null) {
+        await transaction.removeOwnedIni();
+        await transaction.commit(removeRecord: true);
+      }
+      return result;
+    } catch (error) {
+      await transaction?.rollback();
+      if (snapshot != null) {
+        try { await _downloaderActions.restore(snapshot); } catch (_) {}
+      }
+      return StreamedCommandResult(success: false, output: '', error: '$error');
+    }
+  }
+
   Future<StreamedCommandResult> installOrUpdate(
     InstallCenterItem item,
     void Function(String line) onLogLine, {
@@ -1994,9 +1848,10 @@ class InstallCenterService {
       );
     }
 
+    if (hubFileRecipe(item)) return _recipes.install(item, onLogLine);
     if (item.type == 'script' &&
-        _downloaderDatabaseForHandler(item.handler) == null) {
-      return _installScript(item.handler, onLogLine);
+        _downloaderDatabaseForItem(item) == null) {
+      return _installScript(item.handler, onLogLine, database: _hubDatabase(item));
     }
 
     if (item.type == 'wallpaper_pack') {
@@ -2010,11 +1865,22 @@ class InstallCenterService {
     }
 
     if (item.handler == 'zaparoo_frontend') {
+      final base = await _desktopExtrasActions.getZaparooFrontendStatus(
+        checkLatest: false,
+      );
+      // Match desktop: enabling already installed files does not run Downloader.
+      if (base.installed) {
+        if (!base.configured) {
+          await _desktopExtrasActions.enableZaparooFrontend(onLogLine);
+        }
+        return _successResult();
+      }
+      final database = _hubDatabase(item)!;
       DownloaderConfigurationSnapshot? snapshot;
       try {
-        snapshot = await _downloaderActions.prepare(DownloaderActions.zaparoo);
+        snapshot = await _downloaderActions.prepare(database);
         final result = await _downloaderActions.runOnlyPrepared(
-          DownloaderActions.zaparoo,
+          database,
           onLogLine,
         );
         if (!result.success) {
@@ -2029,7 +1895,10 @@ class InstallCenterService {
       }
     }
 
-    final downloaderDatabase = _downloaderDatabaseForHandler(item.handler);
+    final downloaderDatabase = _downloaderDatabaseForItem(item);
+    if (downloaderDatabase != null && hubGeneric(item)) {
+      return _installRecipeDatabase(item, downloaderDatabase, onLogLine);
+    }
     if (downloaderDatabase != null) {
       final configured = await _downloaderActions.isConfigured(
         downloaderDatabase,
@@ -2077,7 +1946,7 @@ class InstallCenterService {
         );
         if (result.success) {
           await _finishDownloaderEntryFiles(item.handler, onLogLine);
-        } else if (snapshot != null) {
+        } else {
           await _downloaderActions.restore(snapshot);
         }
         return result;
@@ -2142,9 +2011,10 @@ class InstallCenterService {
       );
     }
 
+    if (hubFileRecipe(item)) return _recipes.uninstall(item, onLogLine);
     if (item.type == 'script' &&
-        _downloaderDatabaseForHandler(item.handler) == null) {
-      return _uninstallScript(item.handler, onLogLine);
+        _downloaderDatabaseForItem(item) == null) {
+      return _uninstallScript(item.handler, onLogLine, database: _hubDatabase(item));
     }
 
     if (item.type == 'wallpaper_pack') {
@@ -2157,7 +2027,10 @@ class InstallCenterService {
       return _uninstallRomItem(item, onLogLine);
     }
 
-    final downloaderDatabase = _downloaderDatabaseForHandler(item.handler);
+    final downloaderDatabase = _downloaderDatabaseForItem(item);
+    if (downloaderDatabase != null && hubGeneric(item)) {
+      return _uninstallRecipeDatabase(item, downloaderDatabase, onLogLine, force: forceDownloader);
+    }
     if (downloaderDatabase != null) {
       _lastDownloaderUninstallMissingDrives = false;
       final configured = await _downloaderActions.isConfigured(
@@ -2254,11 +2127,12 @@ class InstallCenterService {
 
   Future<StreamedCommandResult> _installScript(
     String handler,
-    void Function(String line) onLogLine,
-  ) {
+    void Function(String line) onLogLine, {
+    DownloaderDatabase? database,
+  }) {
     return switch (handler) {
       'update_all' => _updateAllActions.install(onLogLine),
-      'zaparoo' => _installZaparooDownloader(onLogLine),
+      'zaparoo' => _installZaparooDownloader(onLogLine, database: database),
       'migrate_sd' => _migrateSdActions.install(onLogLine),
       'cifs_mount' => _cifsMountActions.install(onLogLine),
       'auto_time' => _autoTimeActions.install(onLogLine),
@@ -2273,13 +2147,14 @@ class InstallCenterService {
   }
 
   Future<StreamedCommandResult> _installZaparooDownloader(
-    void Function(String line) log,
-  ) async {
+    void Function(String line) log, {
+    DownloaderDatabase? database,
+  }) async {
     DownloaderConfigurationSnapshot? snapshot;
     try {
-      snapshot = await _downloaderActions.prepare(DownloaderActions.zaparoo);
+      snapshot = await _downloaderActions.prepare(database ?? DownloaderActions.zaparoo);
       final result = await _downloaderActions.runOnlyPrepared(
-        DownloaderActions.zaparoo,
+        database ?? DownloaderActions.zaparoo,
         log,
       );
       if (!result.success) await _downloaderActions.restore(snapshot);
@@ -2292,8 +2167,9 @@ class InstallCenterService {
 
   Future<StreamedCommandResult> _uninstallScript(
     String handler,
-    void Function(String line) onLogLine,
-  ) {
+    void Function(String line) onLogLine, {
+    DownloaderDatabase? database,
+  }) {
     return switch (handler) {
       'cifs_mount' => _cifsMountActions.uninstall(onLogLine),
       'auto_time' => _autoTimeActions.uninstall(onLogLine),
@@ -2304,7 +2180,7 @@ class InstallCenterService {
       'syncthing' => _syncthingActions.uninstall(onLogLine),
       'ra_viewer' => _raViewerActions.uninstall(onLogLine),
       'zaparoo' => _downloaderActions.uninstall(
-        DownloaderActions.zaparoo,
+        database ?? DownloaderActions.zaparoo,
         onLogLine,
       ),
       _ => _genericScriptUninstall(handler, onLogLine),
@@ -2333,19 +2209,39 @@ class InstallCenterService {
     return _successResult();
   }
 
-  WallpaperSourceDefinition? wallpaperSourceForItem(InstallCenterItem item) {
-    final handler = item.handler == 'wallpaper_pack' ? item.id : item.handler;
-    return _wallpaperSourceForHandler(handler);
+  bool hasWallpaperVariants(InstallCenterItem item) {
+    final wall = hubBackend(item)['wallpaper'];
+    return wall != null && hubList(hubMap(wall)['variants']).isNotEmpty;
   }
 
-  WallpaperSourceDefinition? _wallpaperSourceForHandler(String handler) {
-    return switch (handler) {
-      'ranny_snice_wallpapers' => WallpapersService.rannyAll,
+  WallpaperSourceDefinition? wallpaperSourceForItem(InstallCenterItem item, {String? variant}) {
+    final backend = hubBackend(item);
+    if (backend['wallpaper'] == null) return null;
+    final wall = hubMap(backend['wallpaper']);
+    final old = switch (item.id) {
+      'ranny_snice_wallpapers' => switch (variant) {
+        '169' => WallpapersService.ranny169,
+        '43' => WallpapersService.ranny43,
+        _ => WallpapersService.rannyAll,
+      },
       'pcn_challenge_wallpapers' => WallpapersService.pcnChallenge,
       'pcn_premium_wallpapers' => WallpapersService.pcnPremium,
       'anime0t4ku_wallpapers' => WallpapersService.anime0t4ku,
       _ => null,
     };
+    return WallpaperSourceDefinition(
+      key: old?.key ?? (variant == null ? item.id : '${item.id}_$variant'),
+      title: item.name,
+      installLabel: old?.installLabel ?? (variant == '169' ? 'Install 16:9 Wallpapers' :
+          variant == '43' ? 'Install 4:3 Wallpapers' : 'Install Wallpapers'),
+      updateLabel: old?.updateLabel ?? (variant == '169' ? 'Update 16:9 Wallpapers' :
+          variant == '43' ? 'Update 4:3 Wallpapers' : 'Update Wallpapers'),
+      removeConfirmMessage: old?.removeConfirmMessage ?? 'Remove ${item.name} from the MiSTer?',
+      dbZipUrl: hubUrl(wall['database_url']),
+      rawBaseUrl: hubUrl(wall['raw_base']),
+      variant43Tokens: hubList(wall['variant_43_tokens']).cast<String>(),
+      variant: hasWallpaperVariants(item) ? (variant ?? 'all') : null,
+    );
   }
 
   Future<InstallCenterStatus> _checkMegaVgmDriveStatus({
@@ -2888,11 +2784,11 @@ class InstallCenterService {
 
   String _romDownloadFilename(InstallCenterItem item, String url) {
     final explicit = (item.download['filename'] ?? '').toString().trim();
-    if (explicit.isNotEmpty) return explicit;
+    if (explicit.isNotEmpty) return hubRelative(explicit);
     final uriName = Uri.parse(url).pathSegments.isEmpty
         ? ''
         : Uri.parse(url).pathSegments.last.trim();
-    if (uriName.isNotEmpty) return uriName;
+    if (uriName.isNotEmpty && !uriName.contains('/')) return hubRelative(uriName);
     return '${item.id}.rom';
   }
 
@@ -2923,7 +2819,7 @@ class InstallCenterService {
   }
 
   String _resolveMisterRelativePath(String relativePath) {
-    return '/media/fat${_normalizeMisterRelativePath(relativePath)}';
+    return hubTarget('/media/fat${_normalizeMisterRelativePath(relativePath)}', payload: true);
   }
 
   Future<StreamedCommandResult> uploadMisterQuakePaks(
@@ -3250,20 +3146,19 @@ class InstallCenterService {
     String? variant,
     void Function(String line) onLogLine,
   ) {
-    if (item.id == 'ranny_snice_wallpapers' ||
-        item.handler == 'ranny_snice_wallpapers') {
+    if (hasWallpaperVariants(item)) {
       if (variant == '169')
         return wallpapersService.installSource(
-          WallpapersService.ranny169,
+          wallpaperSourceForItem(item, variant: '169')!,
           onLogLine,
         );
       if (variant == '43')
         return wallpapersService.installSource(
-          WallpapersService.ranny43,
+          wallpaperSourceForItem(item, variant: '43')!,
           onLogLine,
         );
       return wallpapersService.installSource(
-        WallpapersService.rannyAll,
+        wallpaperSourceForItem(item)!,
         onLogLine,
       );
     }
@@ -3310,79 +3205,3 @@ class _MegaVgmDriveRelease {
     required this.rbfUrl,
   });
 }
-
-const Map<String, dynamic> _fallbackCatalog = {
-  'catalog_version': 'bundled-mobile',
-  'updated': 'bundled',
-  'categories': [
-    {
-      'id': 'scripts',
-      'name': 'Scripts',
-      'description':
-          'Add extra functionality to your standard MiSTer FPGA setup through useful scripts and utilities.',
-      'sort_order': 10,
-    },
-    {
-      'id': 'cores',
-      'name': 'Cores',
-      'description':
-          'Custom and alternative cores that add features, improve compatibility, or offer different behavior from the standard MiSTer cores.',
-      'sort_order': 20,
-    },
-    {
-      'id': 'extras',
-      'name': 'Extras',
-      'description':
-          'MiSTer ARM ports, frontends, and additional tools that expand what your MiSTer setup can do.',
-      'sort_order': 30,
-    },
-    {
-      'id': 'wallpaper_packs',
-      'name': 'Wallpaper Packs',
-      'description':
-          'MiSTer wallpaper packs for customizing the look of your MiSTer menu.',
-      'sort_order': 50,
-    },
-  ],
-  'items': [
-    {
-      'id': 'update_all',
-      'category': 'scripts',
-      'type': 'script',
-      'handler': 'update_all',
-      'name': 'update_all',
-      'author': 'theypsilon',
-      'description': 'update_all keeps your MiSTer FPGA setup up to date.',
-    },
-    {
-      'id': 'zaparoo',
-      'category': 'scripts',
-      'type': 'script',
-      'handler': 'zaparoo',
-      'name': 'Zaparoo',
-      'author': 'Zaparoo Project',
-      'description':
-          'Launch MiSTer content using NFC cards, tags, barcodes, or supported readers.',
-    },
-    {
-      'id': 'paprium_megadrive',
-      'category': 'cores',
-      'type': 'core',
-      'handler': 'paprium_megadrive',
-      'name': 'Paprium MegaDrive',
-      'author': 'Pezz82',
-      'description':
-          'Installs Pezz82’s customized MegaDrive core for running Paprium.',
-    },
-    {
-      'id': 'megavgmdrive',
-      'category': 'cores',
-      'type': 'core',
-      'handler': 'megavgmdrive',
-      'name': 'MegaVGMDrive',
-      'author': 'dai-VGM',
-      'description':
-          'Installs MegaVGMDrive, a MegaDrive/Genesis VGM playback core for MiSTer.',
-    },
-  ],
-};

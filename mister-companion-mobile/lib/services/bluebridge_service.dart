@@ -47,6 +47,21 @@ class BlueBridgeService {
         );
       }
     }
+    if ((route == 'output' || route == 'controllers/output') &&
+        payload?['mode'] == 8) {
+      if (selectedAdapter.isEmpty) {
+        throw StateError('Select a BlueBridge adapter first.');
+      }
+      final current = await api('status');
+      final status = bbMap(current['status']);
+      if (selectedAdapter != adapter || !connection.isConnected ||
+          host != connection.connectedHost) {
+        throw StateError('Connection or adapter selection changed.');
+      }
+      if (!BlueBridgeCapabilities.canUsePs3Output(status, current['version'])) {
+        throw StateError('PS3 output requires BlueBridge Full firmware v2.3.0 and Companion Remote v4.7.0 or later.');
+      }
+    }
     if (route == 'controllers/model') {
       if (payload == null ||
           payload['index'] is! int ||

@@ -106,6 +106,22 @@ void main() {
       final requests = <http.Request>[];
       final client = MockClient((r) async {
         requests.add(r);
+        if (r.url.path.endsWith('/status')) {
+          return http.Response(
+            jsonEncode({
+              'ok': true,
+              'version': '4.7.0',
+              'status': {
+                'detected': true,
+                'protocol': 2,
+                'hardware': 'Pico 2 W',
+                'firmware': '2.2.0',
+                'firmware_id': 'MCBLUEBRIDGE|2.2.0|PICO2W',
+              },
+            }),
+            200,
+          );
+        }
         return http.Response('{"ok":true}', 200);
       });
       final service = BlueBridgeService(connection, client: client)
@@ -122,13 +138,14 @@ void main() {
       );
       expect(requests.first.headers['X-BlueBridge-Adapter'], 'adapter-2');
       expect(jsonDecode(requests[1].body), {'start': true});
-      expect(requests[2].bodyBytes, [1, 2, 3]);
+      expect(requests[2].url.path, endsWith('/status'));
+      expect(requests[3].bodyBytes, [1, 2, 3]);
       connection.host = 'other.local';
       await expectLater(
         service.api('config/reset', payload: {}),
         throwsStateError,
       );
-      expect(requests.length, 3);
+      expect(requests.length, 4);
       service.close();
     },
   );
@@ -201,8 +218,12 @@ void main() {
           ],
         },
         'status' => {
+          'version': '4.7.0',
           'status': {
             'detected': true,
+            'protocol': 2,
+            'hardware': 'Pico 2 W',
+            'firmware_id': 'MCBLUEBRIDGE|1.0.0|PICO2W',
             'firmware': '1.0.0',
             'output_mode': 1,
             'multi_controller': false,
@@ -237,6 +258,11 @@ void main() {
     await tester.pump(const Duration(milliseconds: 100));
     expect(find.text('Daemon Status'), findsOneWidget);
     expect(find.text('Daemon Management'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('Adapter status'),
+      180,
+      scrollable: find.byType(Scrollable).first,
+    );
     expect(find.text('Adapter status'), findsOneWidget);
     await tester.pump(const Duration(seconds: 2));
     await tester.pump(const Duration(milliseconds: 200));

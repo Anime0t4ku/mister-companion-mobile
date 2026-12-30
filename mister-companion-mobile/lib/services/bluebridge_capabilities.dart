@@ -93,6 +93,16 @@ class BlueBridgeCapabilities {
       atLeast(daemonVersion, '4.6.0') &&
       controller?['model_override_available'] == true;
 
+  static bool canUsePs3Output(Map<String, dynamic> status, Object? daemonVersion) =>
+      status['detected'] == true &&
+      edition(status) == 'full' &&
+      supports(status, 'output_selection') &&
+      atLeast(status['firmware'], '2.3.0') &&
+      atLeast(daemonVersion, '4.7.0') &&
+      status['ps3_output_management'] != false &&
+      (status['capabilities'] is! Map ||
+          (status['capabilities'] as Map)['ps3_output_management'] != false);
+
   static List<String> editorSections(Map<String, dynamic> status) => [
     'Mapping',
     if (supports(status, 'profile_tuning')) 'Analog',

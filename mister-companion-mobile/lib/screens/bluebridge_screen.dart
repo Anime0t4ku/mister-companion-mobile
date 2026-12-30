@@ -76,7 +76,7 @@ class _BlueBridgeScreenState extends State<BlueBridgeScreen>
       overridePickerRevision = 0,
       modelPickerRevision = 0;
   final name = TextEditingController();
-  static const outputGroups = {
+  static const baseOutputGroups = {
     'MiSTer': {1: 'MiSTer'},
     'Computer': {
       2: 'X-Input (BlueBridge)',
@@ -86,6 +86,23 @@ class _BlueBridgeScreenState extends State<BlueBridgeScreen>
     },
     'Console': {4: 'Nintendo Switch', 5: 'Xbox 360'},
   };
+  bool get ps3OutputAvailable =>
+      BlueBridgeCapabilities.canUsePs3Output(status, firmwareDaemonVersion);
+
+  Map<String, Map<int, String>> get outputGroups => {
+    ...baseOutputGroups,
+    'Console': {
+      ...baseOutputGroups['Console']!,
+      if (ps3OutputAvailable) 8: 'PS3 (DualShock 3)',
+    },
+  };
+
+  static const ps3ManagementWarning =
+      'PS3 (DualShock 3) is a single-controller console output. USB management '
+      'is unavailable in this mode. Configure and pair the adapter before switching. '
+      'Hold BOOTSEL for 5 seconds to disconnect '
+      'controllers and return to MiSTer mode. Saved controller overrides are preserved.';
+
   bool _meetsVersion(Object? version, String minimum) =>
       BlueBridgeCapabilities.atLeast(version, minimum);
 
@@ -129,6 +146,9 @@ class _BlueBridgeScreenState extends State<BlueBridgeScreen>
   String? outputRequirement(int mode) {
     if (lite && mode != 1)
       return 'BlueBridge Lite supports MiSTer output only.';
+    if (mode == 8 && !ps3OutputAvailable) {
+      return 'Requires BlueBridge Full firmware v2.3.0 and Companion Remote v4.7.0 or later.';
+    }
     if (mode == 6) return dualSenseRequirement;
     if (mode == 7) {
       if (bbMap(status['capabilities'])['native_xinput_modes'] != true) {
@@ -146,6 +166,7 @@ class _BlueBridgeScreenState extends State<BlueBridgeScreen>
 
   String outputLabel(int mode) {
     if (mode == 0) return 'Default (adapter output)';
+    if (mode == 8) return ps3OutputAvailable ? 'PS3 (DualShock 3)' : 'Unavailable output (8)';
     for (final outputs in outputGroups.values) {
       if (outputs.containsKey(mode)) return outputs[mode]!;
     }
@@ -1037,6 +1058,7 @@ class _BlueBridgeScreenState extends State<BlueBridgeScreen>
     if (!mounted || mode == null || mode == current) return;
     final note = switch (mode) {
       5 || 7 => ' $managementWarning',
+      8 => ' $ps3ManagementWarning',
       6 =>
         ' BlueBridge presents your paired controller as a wired DualSense '
             'for compatible computer games and apps. PS5 console support is '
@@ -1057,7 +1079,11 @@ class _BlueBridgeScreenState extends State<BlueBridgeScreen>
         throw StateError('Adapter selection changed. Choose the output again.');
       }
       await target.api('output', payload: {'mode': mode});
-      await load();
+      if (mode == 8) {
+        if (mounted) setState(() => message = ps3ManagementWarning);
+      } else {
+        await load();
+      }
     });
   }
 
@@ -1177,9 +1203,10 @@ class _BlueBridgeScreenState extends State<BlueBridgeScreen>
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 6),
       child: DropdownButtonFormField<int>(
-        initialValue: mode,
+        initialValue: mode == 0 || outputGroups.values.any((group) => group.containsKey(mode)) ? mode : null,
+        hint: Text(outputLabel(mode)),
         key: ValueKey(
-          'outputOverride:${selected['id']}:$mode:$overridePickerRevision',
+          'outputOverride:${selected['id']}:$mode:$overridePickerRevision:$ps3OutputAvailable',
         ),
         isExpanded: true,
         decoration: const InputDecoration(
@@ -1224,7 +1251,11 @@ class _BlueBridgeScreenState extends State<BlueBridgeScreen>
     final id = selected['id'];
     final current = (selected['output_override'] as num?)?.toInt() ?? 0;
     if (!mounted || mode == current) return;
-    final warning = mode == 5 || mode == 7 ? '\n\n$managementWarning' : '';
+    final warning = switch (mode) {
+      5 || 7 => '\n\n$managementWarning',
+      8 => '\n\n$ps3ManagementWarning',
+      _ => '',
+    };
     if (!await confirm(
           'Save ${outputLabel(mode)} for ${selected['name']}? '
           'This applies on the next controller connection.$warning',
